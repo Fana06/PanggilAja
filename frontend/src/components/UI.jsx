@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Icon } from "./Icons";
 
 export function PageHeading({ eyebrow, title, description, action }) {
   return (
@@ -14,9 +15,10 @@ export function PageHeading({ eyebrow, title, description, action }) {
 }
 
 export function MetricCard({ label, value, note, icon = "◈", accent = "mint" }) {
+  const iconNames = { "◈": "activity", "▤": "calendar", "◷": "clock", "✓": "check", "✳": "store", "♙": "user", "⌂": "home" };
   return (
     <div className="metric-card">
-      <div className={`metric-icon ${accent}`}>{icon}</div>
+      <div className={`metric-icon ${accent}`}><Icon name={iconNames[icon] || "activity"} size={18} /></div>
       <div className="metric-copy">
         <span>{label}</span>
         <strong>{value ?? "—"}</strong>
@@ -85,13 +87,7 @@ export function Button({
 }
 
 export function LogOutIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-      <path d="M16 17l5-5-5-5" />
-      <path d="M21 12H9" />
-    </svg>
-  );
+  return <Icon name="logout" size={18} />;
 }
 
 export function ConfirmDialog({

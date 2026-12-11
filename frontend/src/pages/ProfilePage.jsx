@@ -1,0 +1,156 @@
+import { useEffect, useMemo, useState } from "react";
+import { Alert, Button, PageHeading, StatusBadge } from "../components/UI";
+import { useAuth } from "../context/AuthContext";
+import { api } from "../services/api";
+
+const roleLabels = { ADMIN: "Administrator", MITRA: "Mitra layanan", CUSTOMER: "Customer" };
+
+function profileFields(profile) {
+  const fields = [
+    { key: "name", label: "Nama lengkap", required: true, maxLength: 80 }
+  ];
+  if (profile.role === "MITRA") {
+    fields.push(
+      { key: "businessName", label: "Nama usaha", required: true, maxLength: 100 },
+      { key: "phone", label: "Nomor telepon", type: "tel", maxLength: 30 },
+      { key: "address", label: "Alamat", maxLength: 300 },
+      { key: "city", label: "Kota", maxLength: 80 },
+      { key: "serviceArea", label: "Area layanan", maxLength: 160 },
+      { key: "description", label: "Deskripsi usaha", maxLength: 1200, multiline: true }
+    );
+  } else if (profile.role === "CUSTOMER") {
+    fields.push(
+      { key: "phone", label: "Nomor telepon", type: "tel", maxLength: 30 },
+      { key: "address", label: "Alamat", maxLength: 300 },
+      { key: "city", label: "Kota", maxLength: 80 }
+    );
+  }
+  return fields;
+}
+
+function formValues(profile, fields) {
+  return Object.fromEntries(fields.map(({ key }) => [key, profile[key] ?? ""]));
+}
+
+export default function ProfilePage() {
+  const { refreshUser } = useAuth();
+  const [profile, setProfile] = useState(null);
+  const [values, setValues] = useState({});
+  const [initialValues, setInitialValues] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const fields = useMemo(() => profile ? profileFields(profile) : [], [profile]);
+  const hasChanges = fields.some(({ key }) => values[key] !== initialValues[key]);
+
+  const loadProfile = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api("/profile");
+      const nextValues = formValues(result.profile, profileFields(result.profile));
+      setProfile(result.profile);
+      setValues(nextValues);
+      setInitialValues(nextValues);
+    } catch (requestError) {
+      setError(`Profil tidak dapat dimuat. ${requestError.message}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadProfile(); }, []);
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (!profile || !hasChanges || saving) return;
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    const changes = Object.fromEntries(fields
+      .filter(({ key }) => values[key] !== initialValues[key])
+      .map(({ key }) => [key, values[key].trim()]));
+    try {
+      const result = await api("/profile", { method: "PATCH", body: changes });
+      setProfile(result.profile);
+      const nextValues = formValues(result.profile, fields);
+      setValues(nextValues);
+      setInitialValues(nextValues);
+      setSuccess(result.message || "Profil berhasil diperbarui.");
+      try {
+        await refreshUser();
+      } catch (refreshError) {
+        setError(`Profil tersimpan, tetapi sesi belum dapat disegarkan. Muat ulang halaman. ${refreshError.message}`);
+      }
+    } catch (requestError) {
+      setError(`Profil gagal disimpan. ${requestError.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="AKUN SAYA"
+        title="Profil"
+        description="Kelola informasi akun dan data profil Anda."
+      />
+      {error && <Alert type="error">{error}<button className="inline-retry" type="button" onClick={loadProfile} disabled={loading}>Coba lagi</button></Alert>}
+      {success && <Alert type="success">{success}</Alert>}
+      {loading ? <div className="loading-state"><span className="spinner" />Memuat profil...</div> : profile && (
+        <div className="profile-layout">
+          <section className="panel profile-summary">
+            <div className="profile-avatar">{profile.name?.charAt(0)?.toUpperCase() || "U"}</div>
+            <h2>{profile.name}</h2>
+            <p>{profile.email}</p>
+            <span className="role-pill">{roleLabels[profile.role] || profile.role}</span>
+            <div className="profile-summary-status"><span>Status akun</span><StatusBadge status={profile.status} /></div>
+            <p className="profile-summary-note">Email, peran, dan status akun dikelola secara aman dan tidak dapat diubah dari halaman ini.</p>
+          </section>
+          <form id="profile-form" className="panel profile-form" onSubmit={save}>
+            <div className="panel-heading profile-form-heading">
+              <div><h2>Informasi profil</h2><p>Perubahan hanya berlaku untuk akun Anda.</p></div>
+            </div>
+            <div className="profile-fields">
+              {fields.map((field) => (
+                <label key={field.key} className={`field-label ${field.multiline ? "profile-field-wide" : ""}`}>
+                  {field.label}
+                  {field.multiline ? (
+                    <textarea
+                      value={values[field.key] || ""}
+                      onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                      maxLength={field.maxLength}
+                      rows={4}
+                    />
+                  ) : (
+                    <input
+                      type={field.type || "text"}
+                      value={values[field.key] || ""}
+                      onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                      required={field.required}
+                      minLength={field.required ? 2 : undefined}
+                      maxLength={field.maxLength}
+                    />
+                  )}
+                </label>
+              ))}
+              <label className="field-label">Email
+                <input type="email" value={profile.email} readOnly aria-readonly="true" />
+              </label>
+              <label className="field-label">Peran
+                <input value={roleLabels[profile.role] || profile.role} readOnly aria-readonly="true" />
+              </label>
+            </div>
+            <div className="profile-form-footer">
+              <span>Informasi akun tetap terlindungi.</span>
+              <Button type="submit" loading={saving} loadingLabel="Menyimpan..." disabled={!hasChanges}>Simpan Perubahan</Button>
+            </div>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}

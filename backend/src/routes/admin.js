@@ -34,7 +34,13 @@ router.get("/mitras", asyncHandler(async (req, res) => {
 }));
 
 router.patch("/mitras/:userId/decision", asyncHandler(async (req, res) => {
-  const input = z.object({ decision: z.enum(["APPROVE", "REJECT"]), reason: z.string().trim().max(500).optional() }).parse(req.body);
+  const input = z.object({ decision: z.enum(["APPROVE", "REJECT"]), reason: z.string().trim().max(500).optional() })
+    .superRefine((data, context) => {
+      if (data.decision === "REJECT" && (data.reason || "").length < 5) {
+        context.addIssue({ code: "custom", path: ["reason"], message: "Alasan penolakan minimal 5 karakter." });
+      }
+    })
+    .parse(req.body);
   const profile = await prisma.mitraProfile.findUnique({ where: { userId: req.params.userId }, include: { user: true } });
   if (!profile) return res.status(404).json({ message: "Data mitra tidak ditemukan." });
   if (profile.user.status === "SUSPENDED") return res.status(409).json({ message: "Akun mitra sedang ditangguhkan." });

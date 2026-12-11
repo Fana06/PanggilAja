@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
+import { BrandMark } from "../components/Icons";
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -26,7 +27,7 @@ export default function RegisterPage() {
 
   return (
     <div className="register-page">
-      <header className="register-header"><Link className="brand-inline" to="/login"><div className="brand-mark">P<span>.</span></div><strong>panggil<span>aja</span></strong></Link><span>Sudah punya akun? <Link to="/login">Masuk</Link></span></header>
+      <header className="register-header"><Link className="brand-inline" to="/login"><BrandMark /><strong>panggil<span>aja</span></strong></Link><span>Sudah punya akun? <Link to="/login">Masuk</Link></span></header>
       <div className="register-layout">
         <section className="register-intro"><div className="eyebrow">MULAI BERSAMA PANGGILAJA</div><h1>Satu akun untuk<br /><em>kebutuhan yang berbeda.</em></h1><p>Daftar sebagai customer untuk memesan layanan, atau sebagai mitra untuk menawarkan keahlian Anda kepada lebih banyak pelanggan.</p><div className="register-benefits"><div><span>✓</span> Proses pemesanan lebih teratur</div><div><span>✓</span> Informasi layanan dan harga lebih jelas</div><div><span>✓</span> Pengelolaan aktivitas dari satu dashboard</div></div></section>
         <section className="register-card">
@@ -41,7 +42,7 @@ export default function RegisterPage() {
             {role === "MITRA" && <label className="field-label">Nama usaha<input value={form.businessName} onChange={(e) => update("businessName", e.target.value)} placeholder="Contoh: Budi Teknik" required /></label>}
             <div className="form-grid-two">
               <label className="field-label">Email<input type="email" value={form.email} onChange={(e) => update("email", e.target.value)} placeholder="nama@email.com" required /></label>
-              <label className="field-label">Nomor HP<input value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="08xxxxxxxxxx" /></label>
+              <label className="field-label">Nomor HP<input type="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="08xxxxxxxxxx" maxLength={30} pattern="\+?[0-9][0-9\s().-]{5,29}" title="Masukkan nomor telepon yang valid." /></label>
             </div>
             <label className="field-label">Kota / domisili<input value={form.city} onChange={(e) => update("city", e.target.value)} placeholder="Contoh: Yogyakarta" /></label>
             <label className="field-label">Password<input type="password" value={form.password} onChange={(e) => update("password", e.target.value)} placeholder="Minimal 8 karakter" required minLength={8} /></label>

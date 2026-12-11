@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
+import { BrandMark } from "../components/Icons";
 
 const demoAccounts = [
   { role: "Admin", email: "admin@panggilaja.local", password: "AdminPanggilAja!2026" },
@@ -39,7 +40,7 @@ export default function LoginPage() {
   return (
     <div className="auth-page">
       <section className="auth-form-area">
-        <div className="auth-mobile-brand"><div className="brand-mark">P<span>.</span></div><strong>PanggilAja</strong></div>
+        <div className="auth-mobile-brand"><BrandMark /><strong>PanggilAja</strong></div>
         <div className="auth-form-card">
           <div className="auth-heading">
             <div className="eyebrow">SELAMAT DATANG KEMBALI</div>

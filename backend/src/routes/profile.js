@@ -1,0 +1,104 @@
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../config/prisma.js";
+import { authenticate } from "../middleware/auth.js";
+import { asyncHandler } from "../utils/http.js";
+
+const router = Router();
+router.use(authenticate);
+
+const optionalText = (max) => z.preprocess(
+  (value) => typeof value === "string" && value.trim() === "" ? null : value,
+  z.string().trim().max(max).nullable().optional()
+);
+
+const optionalPhone = z.preprocess(
+  (value) => typeof value === "string" && value.trim() === "" ? null : value,
+  z.string()
+    .trim()
+    .max(30)
+    .regex(/^\+?[0-9][0-9\s().-]{5,29}$/, "Nomor telepon tidak valid.")
+    .nullable()
+    .optional()
+);
+
+const nameField = z.string().trim().min(2, "Nama minimal 2 karakter.").max(80);
+const partialProfile = (schema) => schema.partial().refine(
+  (input) => Object.keys(input).length > 0,
+  "Tambahkan perubahan sebelum menyimpan profil."
+);
+const profileSchemas = {
+  ADMIN: partialProfile(z.object({ name: nameField }).strict()),
+  CUSTOMER: partialProfile(z.object({
+    name: nameField,
+    phone: optionalPhone,
+    address: optionalText(300),
+    city: optionalText(80)
+  }).strict()),
+  MITRA: partialProfile(z.object({
+    name: nameField,
+    businessName: z.string().trim().min(2, "Nama usaha minimal 2 karakter.").max(100),
+    description: optionalText(1200),
+    phone: optionalPhone,
+    address: optionalText(300),
+    city: optionalText(80),
+    serviceArea: optionalText(160)
+  }).strict())
+};
+
+const profileInclude = {
+  customerProfile: { select: { phone: true, address: true, city: true } },
+  mitraProfile: { select: { businessName: true, description: true, phone: true, address: true, city: true, serviceArea: true } }
+};
+
+function serializeProfile(user) {
+  const { id, name, email, role, status, createdAt, customerProfile, mitraProfile } = user;
+  const details = user.role === "CUSTOMER" ? customerProfile
+    : user.role === "MITRA" ? mitraProfile
+      : {};
+  return { id, name, email, role, status, createdAt, ...(details || {}) };
+}
+
+router.get("/", asyncHandler(async (req, res) => {
+  const profile = serializeProfile(req.user);
+  res.json({ profile });
+}));
+
+router.patch("/", asyncHandler(async (req, res) => {
+  const schema = profileSchemas[req.user.role];
+  const input = schema.parse(req.body);
+
+  if (req.user.role === "CUSTOMER" && !req.user.customerProfile) {
+    return res.status(409).json({ message: "Data profil customer tidak tersedia." });
+  }
+  if (req.user.role === "MITRA" && !req.user.mitraProfile) {
+    return res.status(409).json({ message: "Data profil mitra tidak tersedia." });
+  }
+
+  const userData = {};
+  const profileData = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (key === "name") userData.name = value;
+    else profileData[key] = value;
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (Object.keys(userData).length > 0) {
+      await tx.user.update({ where: { id: req.user.id }, data: userData });
+    }
+    if (Object.keys(profileData).length > 0 && req.user.role === "CUSTOMER") {
+      await tx.customerProfile.update({ where: { userId: req.user.id }, data: profileData });
+    }
+    if (Object.keys(profileData).length > 0 && req.user.role === "MITRA") {
+      await tx.mitraProfile.update({ where: { userId: req.user.id }, data: profileData });
+    }
+    return tx.user.findUnique({
+      where: { id: req.user.id },
+      include: profileInclude
+    });
+  });
+
+  res.json({ profile: serializeProfile(updated), message: "Profil berhasil diperbarui." });
+}));
+
+export default router;

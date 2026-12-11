@@ -8,6 +8,10 @@ import { asyncHandler, publicUser } from "../utils/http.js";
 
 const router = Router();
 const passwordSchema = z.string().min(8, "Password minimal 8 karakter.").max(128);
+const optionalPhone = z.preprocess(
+  (value) => typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().max(30).regex(/^\+?[0-9][0-9\s().-]{5,29}$/, "Nomor telepon tidak valid.").optional()
+);
 
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -15,7 +19,7 @@ const registerSchema = z.object({
   password: passwordSchema,
   role: z.enum(["CUSTOMER", "MITRA"]),
   businessName: z.string().trim().min(2).max(100).optional(),
-  phone: z.string().trim().max(30).optional(),
+  phone: optionalPhone,
   city: z.string().trim().max(80).optional()
 }).superRefine((data, context) => {
   if (data.role === "MITRA" && !data.businessName) {

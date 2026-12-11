@@ -16,6 +16,8 @@ import CustomerOverview from "./pages/customer/CustomerOverview";
 import CustomerServicesPage from "./pages/customer/CustomerServicesPage";
 import CustomerBookingsPage from "./pages/customer/CustomerBookingsPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import ProfilePage from "./pages/ProfilePage";
+import HelpPage from "./pages/HelpPage";
 
 function AppRoutes() {
   return (
@@ -23,8 +25,14 @@ function AppRoutes() {
       <Route path="/" element={<RootRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
-      <Route element={<ProtectedRoute roles={["MITRA"]} allowPending />}>
+      <Route element={<ProtectedRoute roles={["MITRA"]} allowPending pendingOnly />}>
         <Route path="/pending" element={<PendingPage />} />
+      </Route>
+      <Route element={<ProtectedRoute roles={["ADMIN", "MITRA", "CUSTOMER"]} allowPending />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/help" element={<HelpPage />} />
+        </Route>
       </Route>
       <Route element={<ProtectedRoute roles={["ADMIN"]} />}>
         <Route element={<DashboardLayout />}>

@@ -1,28 +1,30 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
-import { Button, ConfirmDialog, LogOutIcon } from "../components/UI";
+import { BrandMark, Icon } from "../components/Icons";
+import { Button, ConfirmDialog } from "../components/UI";
 
 const menus = {
   ADMIN: [
-    { label: "Ringkasan", to: "/admin", icon: "▦", end: true },
-    { label: "Verifikasi Mitra", to: "/admin/mitras", icon: "◇", badge: true },
-    { label: "Pengguna", to: "/admin/users", icon: "♙" },
-    { label: "Semua Pesanan", to: "/admin/bookings", icon: "▤" }
+    { label: "Ringkasan", to: "/admin", icon: "dashboard", end: true },
+    { label: "Verifikasi Mitra", to: "/admin/mitras", icon: "shield" },
+    { label: "Pengguna", to: "/admin/users", icon: "users" },
+    { label: "Semua Pesanan", to: "/admin/bookings", icon: "calendar" }
   ],
   MITRA: [
-    { label: "Ringkasan", to: "/mitra", icon: "▦", end: true },
-    { label: "Layanan Saya", to: "/mitra/services", icon: "✳" },
-    { label: "Pesanan Masuk", to: "/mitra/bookings", icon: "▤" }
+    { label: "Ringkasan", to: "/mitra", icon: "dashboard", end: true },
+    { label: "Layanan Saya", to: "/mitra/services", icon: "store" },
+    { label: "Pesanan Masuk", to: "/mitra/bookings", icon: "calendar" }
   ],
   CUSTOMER: [
-    { label: "Beranda", to: "/customer", icon: "⌂", end: true },
-    { label: "Cari Layanan", to: "/customer/services", icon: "⌕" },
-    { label: "Pesanan Saya", to: "/customer/bookings", icon: "▤" }
+    { label: "Beranda", to: "/customer", icon: "home", end: true },
+    { label: "Cari Layanan", to: "/customer/services", icon: "search" },
+    { label: "Pesanan Saya", to: "/customer/bookings", icon: "calendar" }
   ]
 };
 
+const dashboardPaths = { ADMIN: "/admin", MITRA: "/mitra", CUSTOMER: "/customer" };
 const roleLabels = { ADMIN: "Administrator", MITRA: "Mitra layanan", CUSTOMER: "Customer" };
 
 export default function DashboardLayout() {
@@ -40,7 +42,24 @@ export default function DashboardLayout() {
   const [notificationError, setNotificationError] = useState("");
   const [busyNotificationId, setBusyNotificationId] = useState(null);
 
-  useEffect(() => { setMobileOpen(false); setNotificationOpen(false); }, [location.pathname]);
+  const isPendingMitra = user.role === "MITRA" && user.status === "PENDING";
+  const menuItems = isPendingMitra
+    ? [
+      { label: "Profil Saya", to: "/profile", icon: "user" },
+      { label: "Pusat Bantuan", to: "/help", icon: "help" }
+    ]
+    : [
+      ...(menus[user.role] || []),
+      { label: "Profil Saya", to: "/profile", icon: "user" },
+      { label: "Pusat Bantuan", to: "/help", icon: "help" }
+    ];
+  const currentLabel = menuItems.find((item) => item.to === location.pathname)?.label || roleLabels[user.role];
+
+  useEffect(() => {
+    setMobileOpen(false);
+    setNotificationOpen(false);
+  }, [location.pathname]);
+
   const loadNotifications = async () => {
     setNotificationLoading(true);
     setNotificationError("");
@@ -48,13 +67,21 @@ export default function DashboardLayout() {
       const result = await api("/notifications");
       setNotifications(result.notifications || []);
       setUnread(result.unreadCount || 0);
-    } catch (err) {
-      setNotificationError(`Notifikasi tidak dapat dimuat. ${err.message}`);
+    } catch (error) {
+      setNotificationError(`Notifikasi tidak dapat dimuat. ${error.message}`);
     } finally {
       setNotificationLoading(false);
     }
   };
-  useEffect(() => { loadNotifications(); }, [location.pathname]);
+
+  useEffect(() => {
+    if (isPendingMitra) {
+      setNotifications([]);
+      setUnread(0);
+      return;
+    }
+    loadNotifications();
+  }, [location.pathname, isPendingMitra]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -62,9 +89,11 @@ export default function DashboardLayout() {
     try {
       await logout();
       navigate("/login", { replace: true });
+    } catch (error) {
+      setLogoutError(`Tidak dapat keluar dari akun. ${error.message}`);
+    } finally {
+      setLoggingOut(false);
     }
-    catch (err) { setLogoutError(`Tidak dapat keluar dari akun. ${err.message}`); }
-    finally { setLoggingOut(false); }
   };
 
   const markRead = async (id) => {
@@ -74,8 +103,8 @@ export default function DashboardLayout() {
       await api(`/notifications/${id}/read`, { method: "PATCH" });
       setNotifications((items) => items.map((item) => item.id === id ? { ...item, isRead: true } : item));
       setUnread((count) => Math.max(0, count - 1));
-    } catch (err) {
-      setNotificationError(`Notifikasi gagal diperbarui. ${err.message}`);
+    } catch (error) {
+      setNotificationError(`Notifikasi gagal diperbarui. ${error.message}`);
     } finally {
       setBusyNotificationId(null);
     }
@@ -85,34 +114,42 @@ export default function DashboardLayout() {
     <div className="app-shell">
       {mobileOpen && <button className="mobile-backdrop" aria-label="Tutup menu" onClick={() => setMobileOpen(false)} />}
       <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
-        <div className="brand-lockup">
-          <div className="brand-mark">P<span>.</span></div>
-          <div><strong>panggil<span>aja</span></strong><small>LOCAL SERVICE PLATFORM</small></div>
-        </div>
+        <Link className="brand-lockup" to={isPendingMitra ? "/profile" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
+          <BrandMark />
+          <span><strong>panggil<span>aja</span></strong><small>LOCAL SERVICE PLATFORM</small></span>
+        </Link>
         <div className="workspace-label">WORKSPACE</div>
         <div className="role-switcher"><span className="role-dot" />{roleLabels[user.role]}</div>
-        <nav className="side-nav" id="primary-navigation">
-          <div className="nav-caption">MENU UTAMA</div>
-          {menus[user.role].map((item) => (
+        <nav className="side-nav" id="primary-navigation" aria-label="Navigasi utama">
+          <div className="nav-caption">{isPendingMitra ? "AKUN" : "MENU UTAMA"}</div>
+          {menuItems.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>
-              {item.badge && unread > 0 && <span className="nav-count">{unread}</span>}
+              <span className="nav-icon"><Icon name={item.icon} size={18} /></span><span>{item.label}</span>
             </NavLink>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="help-card"><strong>Bantuan</strong><p>Saluran bantuan belum tersedia di prototype ini.</p></div>
-          <div className="sidebar-user">
-            <div className="avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</div>
-            <div className="sidebar-user-copy"><strong>{user.name}</strong><small className="sidebar-role-label">{roleLabels[user.role]}</small><small>{user.email}</small></div>
-          </div>
+          <Link className="help-card" to="/help">
+            <span className="help-spark"><Icon name="help" size={18} /></span>
+            <strong>Pusat Bantuan</strong>
+            <p>Panduan singkat sesuai peran dan fitur akun Anda.</p>
+            <span className="help-card-link">Buka panduan <Icon name="arrowRight" size={14} /></span>
+          </Link>
+          <Link to="/profile" className="sidebar-user" aria-label="Buka profil akun">
+            <span className="avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
+            <span className="sidebar-user-copy">
+              <strong>{user.name}</strong>
+              <small className="sidebar-role-label">{roleLabels[user.role]}</small>
+              <small>{user.email}</small>
+            </span>
+          </Link>
           <Button
             variant="danger"
             className="sidebar-logout"
             onClick={() => { setLogoutError(""); setLogoutConfirmOpen(true); }}
             disabled={loggingOut}
           >
-            <LogOutIcon />
+            <Icon name="logout" size={17} />
             <span className="logout-label-desktop">Keluar</span>
             <span className="logout-label-mobile">Keluar dari Akun</span>
           </Button>
@@ -122,26 +159,41 @@ export default function DashboardLayout() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left">
-            <button className="mobile-menu-button" onClick={() => setMobileOpen(true)} aria-label="Buka menu navigasi" aria-controls="primary-navigation" aria-expanded={mobileOpen}>☰</button>
-            <div className="breadcrumb">PanggilAja <span>/</span> <strong>{menus[user.role].find((item) => item.to === location.pathname)?.label || roleLabels[user.role]}</strong></div>
+            <button className="mobile-menu-button" onClick={() => setMobileOpen(true)} aria-label="Buka menu navigasi" aria-controls="primary-navigation" aria-expanded={mobileOpen}>
+              <Icon name="menu" size={21} />
+            </button>
+            <div className="breadcrumb">
+              <Link to={isPendingMitra ? "/profile" : dashboardPaths[user.role] || "/"}>PanggilAja</Link><span>/</span><strong>{currentLabel}</strong>
+            </div>
           </div>
           <div className="topbar-actions">
             <div className="topbar-date">Platform layanan lokal</div>
-            <div className="notification-wrap">
-              <button className="icon-button notification-button" onClick={() => setNotificationOpen((open) => !open)} aria-label={unread ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"} title="Notifikasi" aria-controls="notification-panel" aria-expanded={notificationOpen}>
-                <span aria-hidden="true">♧</span>{unread > 0 && <span className="notification-dot" />}
+            {!isPendingMitra && <div className="notification-wrap">
+              <button
+                className="icon-button notification-button"
+                onClick={() => setNotificationOpen((open) => !open)}
+                aria-label={unread ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"}
+                title="Notifikasi"
+                aria-controls="notification-panel"
+                aria-expanded={notificationOpen}
+              >
+                <Icon name="bell" size={18} />
+                {unread > 0 && <span className="notification-count">{unread > 99 ? "99+" : unread}</span>}
               </button>
               {notificationOpen && <div className="notification-panel" id="notification-panel">
                 <div className="notification-heading"><strong>Notifikasi</strong><span>{unread} belum dibaca</span></div>
                 {notificationError && <div className="notification-error" role="alert"><span>{notificationError}</span><button type="button" onClick={loadNotifications} disabled={notificationLoading}>{notificationLoading ? "Memuat..." : "Coba lagi"}</button></div>}
                 {notificationLoading ? <p className="notification-empty">Memuat notifikasi...</p> : notifications.length === 0 && !notificationError ? <p className="notification-empty">Belum ada notifikasi.</p> : notifications.slice(0, 8).map((item) => (
                   <div key={item.id} className={`notification-item ${item.isRead ? "read" : "unread"}`}>
-                    <span className="notification-bullet" /><span><strong>{item.title}</strong><small>{item.message}</small><time>{new Date(item.createdAt).toLocaleString("id-ID")}</time>{!item.isRead && <button type="button" className="notification-mark" onClick={() => markRead(item.id)} disabled={busyNotificationId === item.id}>{busyNotificationId === item.id ? "Menyimpan..." : "Tandai dibaca"}</button>}</span>
+                    <span className="notification-bullet" />
+                    <span><strong>{item.title}</strong><small>{item.message}</small><time>{new Date(item.createdAt).toLocaleString("id-ID")}</time>{!item.isRead && <button type="button" className="notification-mark" onClick={() => markRead(item.id)} disabled={busyNotificationId === item.id}>{busyNotificationId === item.id ? "Menyimpan..." : "Tandai dibaca"}</button>}</span>
                   </div>
                 ))}
               </div>}
-            </div>
-            <div className="topbar-avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</div>
+            </div>}
+            <Link to="/profile" className="topbar-profile" aria-label="Buka profil akun" title="Profil">
+              <span className="topbar-avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
+            </Link>
           </div>
         </header>
         <div className="page-content"><Outlet /></div>
