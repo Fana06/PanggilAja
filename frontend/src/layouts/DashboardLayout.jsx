@@ -116,7 +116,7 @@ export default function DashboardLayout() {
       <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
         <Link className="brand-lockup" to={isPendingMitra ? "/profile" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
           <BrandMark />
-          <span><strong>panggil<span>aja</span></strong><small>LOCAL SERVICE PLATFORM</small></span>
+          <span><strong>panggil<span>aja</span></strong><small>LAYANAN LOKAL</small></span>
         </Link>
         <div className="workspace-label">WORKSPACE</div>
         <div className="role-switcher"><span className="role-dot" />{roleLabels[user.role]}</div>
@@ -129,12 +129,6 @@ export default function DashboardLayout() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <Link className="help-card" to="/help">
-            <span className="help-spark"><Icon name="help" size={18} /></span>
-            <strong>Pusat Bantuan</strong>
-            <p>Panduan singkat sesuai peran dan fitur akun Anda.</p>
-            <span className="help-card-link">Buka panduan <Icon name="arrowRight" size={14} /></span>
-          </Link>
           <Link to="/profile" className="sidebar-user" aria-label="Buka profil akun">
             <span className="avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
             <span className="sidebar-user-copy">

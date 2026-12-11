@@ -14,11 +14,10 @@ export function PageHeading({ eyebrow, title, description, action }) {
   );
 }
 
-export function MetricCard({ label, value, note, icon = "◈", accent = "mint" }) {
-  const iconNames = { "◈": "activity", "▤": "calendar", "◷": "clock", "✓": "check", "✳": "store", "♙": "user", "⌂": "home" };
+export function MetricCard({ label, value, note, icon = "activity", accent = "mint" }) {
   return (
     <div className="metric-card">
-      <div className={`metric-icon ${accent}`}><Icon name={iconNames[icon] || "activity"} size={18} /></div>
+      <div className={`metric-icon ${accent}`}><Icon name={icon} size={20} /></div>
       <div className="metric-copy">
         <span>{label}</span>
         <strong>{value ?? "—"}</strong>
@@ -121,10 +120,10 @@ export function ConfirmDialog({
   );
 }
 
-export function EmptyState({ icon = "✳", title, description, action }) {
+export function EmptyState({ icon = "store", title, description, action }) {
   return (
     <div className="empty-state">
-      <div className="empty-icon">{icon}</div>
+      <div className="empty-icon"><Icon name={icon} size={21} /></div>
       <h3>{title}</h3>
       <p>{description}</p>
       {action}
@@ -157,7 +156,7 @@ export function Loading({ label = "Memuat data..." }) {
 }
 
 export function Table({ columns, rows, empty = "Belum ada data." }) {
-  if (!rows?.length) return <EmptyState icon="▤" title="Belum ada data" description={empty} />;
+  if (!rows?.length) return <EmptyState icon="calendar" title="Belum ada data" description={empty} />;
   return (
     <div className="table-wrap">
       <table>
