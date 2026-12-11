@@ -1,0 +1,114 @@
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../config/prisma.js";
+import { authenticate, authorize, requireActiveAccount } from "../middleware/auth.js";
+import { asyncHandler, publicUser, toNumber } from "../utils/http.js";
+import { notifyUser, writeAudit } from "../utils/audit.js";
+
+const router = Router();
+router.use(authenticate, authorize("ADMIN"), requireActiveAccount);
+
+router.get("/stats", asyncHandler(async (req, res) => {
+  const [users, customers, mitras, pendingMitras, bookings, completedBookings, revenue] = await Promise.all([
+    prisma.user.count(),
+    prisma.user.count({ where: { role: "CUSTOMER" } }),
+    prisma.user.count({ where: { role: "MITRA" } }),
+    prisma.mitraProfile.count({ where: { verificationStatus: "PENDING" } }),
+    prisma.booking.count(),
+    prisma.booking.count({ where: { status: "COMPLETED" } }),
+    prisma.booking.aggregate({ where: { status: "COMPLETED" }, _sum: { totalPrice: true } })
+  ]);
+  res.json({ stats: { users, customers, mitras, pendingMitras, bookings, completedBookings, grossCompletedValue: toNumber(revenue._sum.totalPrice) || 0 } });
+}));
+
+router.get("/mitras", asyncHandler(async (req, res) => {
+  const status = typeof req.query.status === "string" && ["PENDING", "APPROVED", "REJECTED"].includes(req.query.status)
+    ? req.query.status
+    : undefined;
+  const mitras = await prisma.mitraProfile.findMany({
+    where: status ? { verificationStatus: status } : {},
+    include: { user: { select: { id: true, name: true, email: true, status: true, createdAt: true } } },
+    orderBy: { createdAt: "desc" }
+  });
+  res.json({ mitras });
+}));
+
+router.patch("/mitras/:userId/decision", asyncHandler(async (req, res) => {
+  const input = z.object({ decision: z.enum(["APPROVE", "REJECT"]), reason: z.string().trim().max(500).optional() }).parse(req.body);
+  const profile = await prisma.mitraProfile.findUnique({ where: { userId: req.params.userId }, include: { user: true } });
+  if (!profile) return res.status(404).json({ message: "Data mitra tidak ditemukan." });
+  if (profile.user.status === "SUSPENDED") return res.status(409).json({ message: "Akun mitra sedang ditangguhkan." });
+
+  const approved = input.decision === "APPROVE";
+  const result = await prisma.$transaction(async (tx) => {
+    const updatedProfile = await tx.mitraProfile.update({
+      where: { userId: profile.userId },
+      data: { verificationStatus: approved ? "APPROVED" : "REJECTED", rejectionReason: approved ? null : input.reason || "Tidak memenuhi persyaratan verifikasi." }
+    });
+    const updatedUser = await tx.user.update({
+      where: { id: profile.userId },
+      data: { status: approved ? "ACTIVE" : "REJECTED" }
+    });
+    await tx.notification.create({
+      data: {
+        userId: profile.userId,
+        title: approved ? "Mitra disetujui" : "Pendaftaran mitra ditolak",
+        message: approved ? "Pendaftaran mitra Anda telah disetujui. Fitur mitra sekarang dapat digunakan." : `Pendaftaran mitra belum dapat disetujui. ${input.reason || "Silakan hubungi administrator."}`
+      }
+    });
+    return { ...updatedProfile, user: updatedUser };
+  });
+  await writeAudit({ actorId: req.user.id, action: approved ? "MITRA_APPROVED" : "MITRA_REJECTED", entityType: "MitraProfile", entityId: profile.id });
+  res.json({ mitra: result, message: approved ? "Mitra berhasil disetujui." : "Pendaftaran mitra ditolak." });
+}));
+
+router.get("/users", asyncHandler(async (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const role = typeof req.query.role === "string" && ["ADMIN", "MITRA", "CUSTOMER"].includes(req.query.role) ? req.query.role : undefined;
+  const users = await prisma.user.findMany({
+    where: {
+      ...(role ? { role } : {}),
+      ...(q ? { OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { email: { contains: q, mode: "insensitive" } }
+      ] } : {})
+    },
+    include: { mitraProfile: true, customerProfile: true },
+    orderBy: { createdAt: "desc" },
+    take: 200
+  });
+  res.json({ users: users.map(publicUser) });
+}));
+
+router.patch("/users/:id/status", asyncHandler(async (req, res) => {
+  const input = z.object({ status: z.enum(["ACTIVE", "SUSPENDED"]) }).parse(req.body);
+  if (req.params.id === req.user.id) return res.status(400).json({ message: "Admin tidak dapat mengubah status akunnya sendiri." });
+  const target = await prisma.user.findUnique({
+    where: { id: req.params.id },
+    include: { mitraProfile: true }
+  });
+  if (!target || target.role === "ADMIN") return res.status(404).json({ message: "Pengguna tidak ditemukan atau tidak dapat diubah." });
+  if (target.role === "MITRA" && input.status === "ACTIVE" && target.mitraProfile?.verificationStatus !== "APPROVED") {
+    return res.status(409).json({ message: "Mitra harus disetujui melalui menu Verifikasi Mitra sebelum akun diaktifkan." });
+  }
+  const updated = await prisma.user.update({ where: { id: target.id }, data: { status: input.status } });
+  await notifyUser(target.id, input.status === "ACTIVE" ? "Akun diaktifkan" : "Akun ditangguhkan", input.status === "ACTIVE" ? "Akun Anda telah diaktifkan kembali." : "Akun Anda ditangguhkan oleh administrator.");
+  await writeAudit({ actorId: req.user.id, action: `USER_${input.status}`, entityType: "User", entityId: target.id });
+  res.json({ user: publicUser(updated), message: "Status pengguna diperbarui." });
+}));
+
+router.get("/bookings", asyncHandler(async (req, res) => {
+  const bookings = await prisma.booking.findMany({
+    include: {
+      service: { include: { category: true } },
+      customer: { select: { id: true, name: true, email: true } },
+      mitra: { select: { id: true, name: true, email: true, mitraProfile: true } },
+      review: true
+    },
+    orderBy: { createdAt: "desc" },
+    take: 200
+  });
+  res.json({ bookings: bookings.map((booking) => ({ ...booking, totalPrice: toNumber(booking.totalPrice) })) });
+}));
+
+export default router;

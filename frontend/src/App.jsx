@@ -1,0 +1,58 @@
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider } from "./context/AuthContext";
+import DashboardLayout from "./layouts/DashboardLayout";
+import { ProtectedRoute, RootRedirect } from "./components/ProtectedRoute";
+import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
+import PendingPage from "./pages/PendingPage";
+import AdminOverview from "./pages/admin/AdminOverview";
+import AdminMitraPage from "./pages/admin/AdminMitraPage";
+import AdminUsersPage from "./pages/admin/AdminUsersPage";
+import AdminBookingsPage from "./pages/admin/AdminBookingsPage";
+import MitraOverview from "./pages/mitra/MitraOverview";
+import MitraServicesPage from "./pages/mitra/MitraServicesPage";
+import MitraBookingsPage from "./pages/mitra/MitraBookingsPage";
+import CustomerOverview from "./pages/customer/CustomerOverview";
+import CustomerServicesPage from "./pages/customer/CustomerServicesPage";
+import CustomerBookingsPage from "./pages/customer/CustomerBookingsPage";
+import NotFoundPage from "./pages/NotFoundPage";
+
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<RootRedirect />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route element={<ProtectedRoute roles={["MITRA"]} allowPending />}>
+        <Route path="/pending" element={<PendingPage />} />
+      </Route>
+      <Route element={<ProtectedRoute roles={["ADMIN"]} />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/admin" element={<AdminOverview />} />
+          <Route path="/admin/mitras" element={<AdminMitraPage />} />
+          <Route path="/admin/users" element={<AdminUsersPage />} />
+          <Route path="/admin/bookings" element={<AdminBookingsPage />} />
+        </Route>
+      </Route>
+      <Route element={<ProtectedRoute roles={["MITRA"]} />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/mitra" element={<MitraOverview />} />
+          <Route path="/mitra/services" element={<MitraServicesPage />} />
+          <Route path="/mitra/bookings" element={<MitraBookingsPage />} />
+        </Route>
+      </Route>
+      <Route element={<ProtectedRoute roles={["CUSTOMER"]} />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/customer" element={<CustomerOverview />} />
+          <Route path="/customer/services" element={<CustomerServicesPage />} />
+          <Route path="/customer/bookings" element={<CustomerBookingsPage />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return <AuthProvider><BrowserRouter><AppRoutes /></BrowserRouter></AuthProvider>;
+}

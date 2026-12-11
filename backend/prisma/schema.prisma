@@ -1,0 +1,219 @@
+generator client {
+  provider = "prisma-client"
+  output                = "../src/generated/prisma"
+  moduleFormat          = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension   = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  MITRA
+  CUSTOMER
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING
+  REJECTED
+  SUSPENDED
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BookingStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  IN_PROGRESS
+  AWAITING_CONFIRMATION
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String
+  email              String                 @unique
+  passwordHash       String
+  role               Role
+  status             UserStatus             @default(ACTIVE)
+  createdAt          DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(6)
+  customerProfile    CustomerProfile?
+  mitraProfile       MitraProfile?
+  services           Service[]
+  customerBookings   Booking[]               @relation("CustomerBookings")
+  mitraBookings      Booking[]               @relation("MitraBookings")
+  changedStatuses    BookingStatusHistory[]  @relation("StatusChangedBy")
+  reviews            Review[]                @relation("CustomerReviews")
+  notifications      Notification[]
+  auditLogs          AuditLog[]              @relation("AuditActor")
+
+  @@index([role, status])
+  @@index([createdAt])
+  @@map("users")
+}
+
+model CustomerProfile {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @unique @db.Uuid
+  phone     String?
+  address   String?
+  city      String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_profiles")
+}
+
+model MitraProfile {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String             @unique @db.Uuid
+  businessName       String
+  description        String?
+  phone              String?
+  address            String?
+  city               String?
+  serviceArea        String?
+  verificationStatus VerificationStatus @default(PENDING)
+  rejectionReason    String?
+  createdAt          DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @db.Timestamptz(6)
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([verificationStatus])
+  @@map("mitra_profiles")
+}
+
+model ServiceCategory {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String    @unique
+  slug      String    @unique
+  icon      String    @default("✦")
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+  services  Service[]
+
+  @@map("service_categories")
+}
+
+model Service {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mitraId           String          @db.Uuid
+  categoryId        String          @db.Uuid
+  title             String
+  description       String
+  price             Decimal         @db.Decimal(12, 2)
+  estimatedMinutes  Int             @default(60)
+  serviceArea       String?
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(6)
+  mitra             User            @relation(fields: [mitraId], references: [id], onDelete: Restrict)
+  category          ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  bookings          Booking[]
+
+  @@index([mitraId, isActive])
+  @@index([categoryId, isActive])
+  @@index([title])
+  @@map("services")
+}
+
+model Booking {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerId   String        @db.Uuid
+  mitraId      String        @db.Uuid
+  serviceId    String        @db.Uuid
+  status       BookingStatus @default(PENDING)
+  totalPrice   Decimal       @db.Decimal(12, 2)
+  scheduledAt  DateTime? @db.Timestamptz(6)
+  serviceAddress String
+  notes        String?
+  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(6)
+  customer     User          @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
+  mitra        User          @relation("MitraBookings", fields: [mitraId], references: [id], onDelete: Restrict)
+  service      Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  history      BookingStatusHistory[]
+  review       Review?
+
+  @@index([customerId, createdAt])
+  @@index([mitraId, status, createdAt])
+  @@index([status, createdAt])
+  @@map("bookings")
+}
+
+model BookingStatusHistory {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId   String        @db.Uuid
+  status      BookingStatus
+  note        String?
+  changedById String?       @db.Uuid
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+  booking     Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  changedBy   User?         @relation("StatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_history")
+}
+
+model Review {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId  String   @unique @db.Uuid
+  customerId String   @db.Uuid
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer   User     @relation("CustomerReviews", fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+  @@map("reviews")
+}
+
+model Notification {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @db.Uuid
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  details    String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model UserSession {
+  sid    String   @id(map: "session_pkey") @db.VarChar
+  sess   Json     @db.Json
+  expire DateTime @db.Timestamp(6)
+
+  @@index([expire], map: "IDX_session_expire")
+  @@map("user_sessions")
+}

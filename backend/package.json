@@ -1,0 +1,35 @@
+{
+  "name": "@panggilaja/backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "db:generate": "prisma generate --config prisma.config.ts",
+    "db:push": "prisma db push --config prisma.config.ts",
+    "db:migrate": "prisma migrate dev --config prisma.config.ts",
+    "db:seed": "node prisma/seed.js",
+    "db:setup": "npm run db:generate && npm run db:deploy && npm run db:seed",
+    "db:deploy": "prisma migrate deploy --config prisma.config.ts"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "argon2": "0.45.2",
+    "connect-pg-simple": "10.0.0",
+    "dotenv": "17.2.3",
+    "express": "5.3.0",
+    "express-rate-limit": "8.7.6",
+    "express-session": "1.19.0",
+    "helmet": "8.1.0",
+    "pg": "8.16.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "prisma": "7.10.1"
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  }
+}
