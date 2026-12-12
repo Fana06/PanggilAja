@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, formatCurrency, formatDate } from "../../services/api";
-import { Alert, bookingStatusFilters, Button, ConfirmDialog, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
+import { Alert, bookingStatusFilters, Button, ConfirmDialog, EmptyState, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
 import PhotoPicker from "../../components/PhotoPicker";
 
 const reviewTagsByRating = {
@@ -10,18 +11,42 @@ const reviewTagsByRating = {
   2: ["Pelayanan kurang memuaskan", "Terlambat", "Hasil kurang rapi", "Komunikasi kurang", "Perlu banyak perbaikan"],
   1: ["Tidak responsif", "Sangat terlambat", "Hasil tidak sesuai", "Pelayanan mengecewakan", "Tidak memenuhi kesepakatan"]
 };
+const nextStepByStatus = {
+  PENDING: "Menunggu mitra menanggapi pesanan. Anda masih dapat membatalkannya.",
+  ACCEPTED: "Mitra menerima pesanan. Anda akan mendapat kabar saat pekerjaan dimulai.",
+  IN_PROGRESS: "Mitra sedang mengerjakan pesanan Anda.",
+  AWAITING_CONFIRMATION: "Periksa bukti pekerjaan sebelum mengonfirmasi pesanan selesai.",
+  COMPLETED: "Pesanan selesai. Bagikan pengalaman Anda dengan memberi ulasan."
+};
 
 export default function CustomerBookingsPage() {
   const [bookings, setBookings] = useState([]);
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [reviewing, setReviewing] = useState(null);
   const [actionToConfirm, setActionToConfirm] = useState(null);
   const [reviewForm, setReviewForm] = useState({ rating: 0, tags: [], comment: "", photos: [] });
   const { feedback, success, error, clearFeedback } = useFeedback();
-  const load = async () => { const result = await api("/bookings"); setBookings(result.bookings); };
-  useEffect(() => { load().catch((err) => error(err.message)).finally(() => setLoading(false)); }, []);
+  const load = async () => {
+    try {
+      const result = await api("/bookings");
+      setBookings(result.bookings);
+      setLoadError(false);
+    } catch (err) {
+      setLoadError(true);
+      throw err;
+    }
+  };
+  const reload = async () => {
+    setLoading(true);
+    clearFeedback();
+    try { await load(); }
+    catch (err) { error(err.message); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { reload(); }, []);
   const act = async (booking, endpoint, body = {}) => {
     setBusyId(booking.id); clearFeedback();
     try { const result = await api(`/bookings/${booking.id}/${endpoint}`, { method: "PATCH", body }); success(result.message); setActionToConfirm(null); await load(); }
@@ -46,11 +71,12 @@ export default function CustomerBookingsPage() {
   return <>
     <PageHeading eyebrow="RIWAYAT CUSTOMER" title="Pesanan saya" description="Pantau status layanan, konfirmasi pekerjaan selesai, dan beri ulasan kepada mitra." />
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
-    <div className="filter-tabs compact" aria-label="Filter status pesanan">{bookingStatusFilters.map(({ status, label }) => <button type="button" aria-pressed={filter === status} className={filter === status ? "active" : ""} key={status || "ALL"} onClick={() => setFilter(status)}>{label}</button>)}</div>
-    {loading ? <Loading /> : filtered.length === 0 ? <div className="panel"><div className="empty-state"><div className="empty-icon">▤</div><h3>Belum ada pemesanan</h3><p>Pesanan yang Anda buat akan muncul di sini.</p></div></div> : <div className="booking-list">
+    <div className="filter-tabs compact customer-booking-filters" aria-label="Filter status pesanan">{bookingStatusFilters.map(({ status, label }) => <button type="button" aria-pressed={filter === status} className={filter === status ? "active" : ""} key={status || "ALL"} onClick={() => setFilter(status)}>{label}</button>)}</div>
+    {loading ? <Loading /> : loadError ? <div className="panel"><EmptyState title="Pesanan tidak dapat dimuat" description="Periksa koneksi Anda, lalu coba muat ulang." action={<Button variant="secondary" onClick={reload}>Coba lagi</Button>} /></div> : filtered.length === 0 ? <div className="panel"><EmptyState title={filter ? "Tidak ada pesanan pada status ini" : "Belum ada pemesanan"} description={filter ? "Pilih status lain untuk melihat pesanan Anda." : "Mulai dengan mencari layanan yang Anda butuhkan."} action={!filter && <Link className="button button-primary" to="/customer/services">Cari Layanan</Link>} /></div> : <div className="booking-list">
       {filtered.map((booking) => <article className="panel booking-card customer-booking-card" key={booking.id}>
         <div className="booking-main">
           <div className="booking-card-heading"><div><div className="service-category-text">{booking.service?.category?.name}</div><h2>{booking.service?.title}</h2></div><StatusBadge status={booking.status} /></div>
+          {nextStepByStatus[booking.status] && (booking.status !== "COMPLETED" || !booking.review) && <p className={`booking-next-step ${booking.status === "AWAITING_CONFIRMATION" ? "action-needed" : ""}`} role="status">{nextStepByStatus[booking.status]}</p>}
           <div className="booking-detail-grid"><div><small>Mitra</small><strong>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name}</strong><span>{booking.mitra?.email}</span></div><div><small>Jadwal</small><strong>{formatDate(booking.scheduledAt, true)}</strong></div><div><small>Alamat layanan</small><strong>{booking.serviceAddress}</strong></div><div><small>Nilai pesanan</small><strong>{formatCurrency(booking.totalPrice)}</strong></div></div>
           {booking.notes && <div className="booking-note"><small>Catatan</small><p>{booking.notes}</p></div>}
           {["AWAITING_CONFIRMATION", "COMPLETED"].includes(booking.status) && booking.photos?.some((photo) => photo.photoType === "COMPLETION") && <section className="booking-evidence">
@@ -58,7 +84,7 @@ export default function CustomerBookingsPage() {
             <div className="booking-evidence-grid">{booking.photos.filter((photo) => photo.photoType === "COMPLETION").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Bukti pekerjaan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
           </section>}
           {booking.status === "PENDING" && <div className="booking-actions"><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>}
-          {booking.status === "ACCEPTED" && <div className="booking-actions"><span className="inline-note"><span>✓</span> Mitra menerima pesanan. Menunggu pekerjaan dimulai.</span><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>}
+          {booking.status === "ACCEPTED" && <div className="booking-actions"><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>}
           {booking.status === "AWAITING_CONFIRMATION" && <div className="booking-actions"><Button disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "confirm" })}>Konfirmasi Selesai</Button></div>}
           {booking.status === "COMPLETED" && !booking.review && <div className="booking-actions"><Button variant="secondary" onClick={() => { clearFeedback(); setReviewing(booking); setReviewForm({ rating: 0, tags: [], comment: "", photos: [] }); }}>Berikan Ulasan</Button></div>}
           {booking.review && <div className="review-preview-card"><div className="review-preview"><strong>{"★".repeat(booking.review.rating)}{"☆".repeat(5 - booking.review.rating)}</strong><span>{booking.review.comment || "Anda telah memberikan rating untuk layanan ini."}</span></div>{booking.review.tags?.length > 0 && <div className="review-tag-list">{booking.review.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}{booking.review.photos?.length > 0 && <div className="booking-evidence-grid">{booking.review.photos.map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Foto ulasan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>}</div>}

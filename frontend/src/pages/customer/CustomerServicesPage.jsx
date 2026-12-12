@@ -1,19 +1,24 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, formatCurrency } from "../../services/api";
 import { Alert, Button, EmptyState, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
 import BookingDialog from "../../components/BookingDialog";
+import { Icon } from "../../components/Icons";
 
 export default function CustomerServicesPage() {
   const [services, setServices] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [categoryId, setCategoryId] = useState("");
-  const [q, setQ] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const q = searchParams.get("q")?.trim() || "";
+  const categoryId = searchParams.get("categoryId") || "";
   const [searchValue, setSearchValue] = useState("");
   const [selectedService, setSelectedService] = useState(null);
   const [detailService, setDetailService] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const { feedback, success, error, clearFeedback } = useFeedback();
+
+  useEffect(() => setSearchValue(q), [q]);
 
   const load = async (signal) => {
     const params = new URLSearchParams();
@@ -46,22 +51,42 @@ export default function CustomerServicesPage() {
     return () => controller.abort();
   }, [q, categoryId]);
   const booked = (message) => { setSelectedService(null); success(message); };
+  const updateParameter = (key, value) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set(key, value);
+      else next.delete(key);
+      return next;
+    });
+  };
+  const submitSearch = (event) => {
+    event.preventDefault();
+    updateParameter("q", searchValue.trim());
+  };
+  const clearFilters = () => setSearchParams(new URLSearchParams());
 
   return <>
-    <PageHeading eyebrow="KATALOG PANGGILAJA" title="Cari layanan" description="Jelajahi layanan yang tersedia dan pilih mitra sesuai kebutuhan Anda." />
+    <PageHeading eyebrow="KATALOG PANGGILAJA" title="Cari layanan" description="Temukan layanan lokal, bandingkan mitra, lalu pesan sesuai kebutuhan." />
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
     <section className="service-discovery-toolbar">
-      <form className="search-control large-search" onSubmit={(e) => { e.preventDefault(); setQ(searchValue.trim()); }}><span aria-hidden="true">⌕</span><input aria-label="Cari layanan" placeholder="Cari layanan, contoh: servis AC..." value={searchValue} onChange={(e) => setSearchValue(e.target.value)} /><button type="submit" disabled={loading}>{loading ? "Mencari..." : "Cari"}</button></form>
-      <label className="sr-only" htmlFor="service-category-filter">Filter kategori layanan</label><select id="service-category-filter" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">Semua kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
+      <form className="search-control large-search" role="search" onSubmit={submitSearch}>
+        <Icon name="search" size={18} />
+        <input aria-label="Cari layanan" placeholder="Cari layanan atau nama mitra..." value={searchValue} onChange={(e) => setSearchValue(e.target.value)} />
+        {searchValue && <button className="search-clear" type="button" onClick={() => { setSearchValue(""); updateParameter("q", ""); }} aria-label="Hapus kata pencarian">×</button>}
+        <Button type="submit">Cari</Button>
+      </form>
+      <label className="sr-only" htmlFor="service-category-filter">Filter kategori layanan</label>
+      <select id="service-category-filter" value={categoryId} onChange={(e) => updateParameter("categoryId", e.target.value)}>
+        <option value="">Semua kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+      </select>
     </section>
-    <div className="category-chips" aria-label="Kategori layanan"><button type="button" aria-pressed={!categoryId} className={!categoryId ? "active" : ""} onClick={() => setCategoryId("")}>Semua</button>{categories.map((category) => <button type="button" aria-pressed={categoryId === category.id} key={category.id} className={categoryId === category.id ? "active" : ""} onClick={() => setCategoryId(category.id)}>{category.icon} {category.name}</button>)}</div>
-    {loading ? <Loading label="Memuat layanan..." /> : loadError ? <div className="panel"><EmptyState title="Layanan tidak dapat dimuat" description="Periksa koneksi Anda, lalu coba lagi." action={<Button onClick={() => reload()}>Coba Lagi</Button>} /></div> : services.length === 0 ? <div className="panel"><EmptyState title="Layanan belum ditemukan" description="Coba ubah kata kunci atau pilih kategori lainnya." /></div> : <div className="customer-service-grid discover-grid">
+    {loading ? <Loading label="Memuat layanan..." /> : loadError ? <div className="panel"><EmptyState title="Layanan tidak dapat dimuat" description="Periksa koneksi Anda, lalu coba lagi." action={<Button onClick={() => reload()}>Coba Lagi</Button>} /></div> : services.length === 0 ? <div className="panel"><EmptyState title="Layanan belum ditemukan" description="Coba ubah kata kunci atau pilih kategori lainnya." action={<Button variant="secondary" onClick={clearFilters}>Hapus pencarian dan filter</Button>} /></div> : <div className="customer-service-grid discover-grid">
       {services.map((service) => <article className="panel customer-service-card" key={service.id}>
-        <div className="service-card-top"><span className="category-symbol">{service.category?.icon || "✳"}</span><span className="service-category-text">{service.category?.name}</span><StatusBadge status="ACTIVE" /></div>
+        <div className="service-card-top"><span className="category-symbol"><Icon name="briefcase" size={18} /></span><span className="service-category-text">{service.category?.name}</span><StatusBadge status="ACTIVE" /></div>
         <h3>{service.title}</h3><p>{service.description}</p>
         <div className="service-provider"><div className="provider-avatar">{service.mitraName?.charAt(0) || "M"}</div><div><strong>{service.mitraName}</strong><small>{service.mitraCity || service.serviceArea || "Area layanan belum diisi"}</small></div><span className="verified-mark" title="Mitra aktif">✓</span></div>
         <div className="customer-service-bottom"><div><strong>{formatCurrency(service.price)}</strong><small>Estimasi {service.estimatedMinutes} menit</small></div></div>
-        <div className="service-card-actions"><Button size="small" variant="secondary" onClick={() => setDetailService(service)}>Lihat Detail</Button><Button size="small" onClick={() => setSelectedService(service)}>Pesan Sekarang</Button></div>
+        <div className="service-card-actions"><Button variant="secondary" onClick={() => setDetailService(service)}>Lihat Detail</Button><Button onClick={() => setSelectedService(service)}>Pesan Sekarang</Button></div>
       </article>)}
     </div>}
     {detailService && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailService(null); }}>

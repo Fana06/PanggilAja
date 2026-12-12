@@ -31,7 +31,7 @@ export default function PhotoPicker({ files, onChange, onError, disabled = false
       {previews.length > 0 && <ul className="photo-preview-grid">{previews.map(({ file, url }, index) => <li key={`${file.name}-${file.size}-${file.lastModified}-${index}`}>
         <img src={url} alt={`Pratinjau ${file.name}`} />
         <span title={file.name}>{file.name}</span>
-        <Button type="button" variant="danger-outline" size="sm" onClick={() => onChange(files.filter((_, fileIndex) => fileIndex !== index))} disabled={disabled}>Hapus</Button>
+        <Button type="button" variant="danger-outline" size="small" onClick={() => onChange(files.filter((_, fileIndex) => fileIndex !== index))} disabled={disabled}>Hapus</Button>
       </li>)}</ul>}
     </div>
   );

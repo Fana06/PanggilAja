@@ -1,31 +1,120 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, formatCurrency } from "../../services/api";
-import { Alert, Loading, MetricCard, PageHeading, useFeedback } from "../../components/UI";
+import { Alert, Button, EmptyState, Loading, MetricCard, PageHeading, useFeedback } from "../../components/UI";
 import { Icon } from "../../components/Icons";
+import BookingDialog from "../../components/BookingDialog";
 
 export default function CustomerOverview() {
   const [stats, setStats] = useState(null);
   const [services, setServices] = useState([]);
+  const [searchValue, setSearchValue] = useState("");
+  const [selectedService, setSelectedService] = useState(null);
+  const [servicesFailed, setServicesFailed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const { feedback, error, clearFeedback } = useFeedback();
+  const navigate = useNavigate();
+  const { feedback, success, error, clearFeedback } = useFeedback();
+
+  const loadDashboard = async (signal) => {
+    setLoading(true);
+    clearFeedback();
+    const [summaryResult, serviceResult] = await Promise.allSettled([
+      api("/dashboard/summary", { signal }),
+      api("/services", { signal })
+    ]);
+    if (signal?.aborted) return;
+
+    const errors = [];
+    if (summaryResult.status === "fulfilled") setStats(summaryResult.value.summary);
+    else {
+      setStats(null);
+      errors.push(`Ringkasan pesanan tidak dapat dimuat. ${summaryResult.reason.message}`);
+    }
+    if (serviceResult.status === "fulfilled") {
+      setServices(serviceResult.value.services.slice(0, 3));
+      setServicesFailed(false);
+    } else {
+      setServices([]);
+      setServicesFailed(true);
+      errors.push(`Layanan tidak dapat dimuat. ${serviceResult.reason.message}`);
+    }
+    if (errors.length) error(errors.join(" "));
+    setLoading(false);
+  };
+
   useEffect(() => {
-    Promise.all([api("/dashboard/summary"), api("/services")])
-      .then(([summary, serviceResult]) => { setStats(summary.summary); setServices(serviceResult.services.slice(0, 3)); })
-      .catch((err) => error(err.message))
-      .finally(() => setLoading(false));
+    const controller = new AbortController();
+    loadDashboard(controller.signal);
+    return () => controller.abort();
   }, []);
+
+  const searchServices = (event) => {
+    event.preventDefault();
+    const query = searchValue.trim();
+    navigate(`/customer/services${query ? `?q=${encodeURIComponent(query)}` : ""}`);
+  };
+  const bookingCreated = async (message) => {
+    setSelectedService(null);
+    success(message);
+    try {
+      const result = await api("/dashboard/summary");
+      setStats(result.summary);
+    } catch (err) {
+      error(`Pesanan berhasil dibuat, tetapi ringkasan belum diperbarui. ${err.message}`);
+    }
+  };
+
   if (loading) return <Loading />;
+
   return <>
-    <PageHeading eyebrow="CUSTOMER WORKSPACE" title="Selamat datang di PanggilAja" description="Temukan tenaga layanan lokal dan atur pemesanan Anda tanpa proses yang rumit." action={<Link className="button button-primary" to="/customer/services">Jelajahi Layanan <Icon name="arrowRight" size={17} /></Link>} />
-    <Alert type="error" onClose={clearFeedback}>{feedback?.message}</Alert>
-    <div className="customer-welcome-banner"><div><span className="welcome-kicker">BANTUAN UNTUK KEBUTUHAN HARIAN</span><h2>Ada yang perlu<br />dibantu hari ini?</h2><p>Temukan layanan yang sesuai, bandingkan informasi, lalu pesan langsung dari dashboard Anda.</p><Link to="/customer/services" className="button button-light">Cari Layanan <Icon name="arrowRight" size={17} /></Link></div></div>
-    <div className="metrics-grid customer-metrics">
-      <MetricCard label="Total pesanan" value={stats?.totalBookings ?? 0} note="Seluruh pemesanan Anda" icon="calendar" />
-      <MetricCard label="Sedang berjalan" value={stats?.waitingBookings ?? 0} note="Menunggu atau dikerjakan" icon="clock" accent="amber" />
-      <MetricCard label="Selesai" value={stats?.completedBookings ?? 0} note="Layanan telah diselesaikan" icon="check" accent="blue" />
+    <PageHeading eyebrow="BERANDA CUSTOMER" title="Butuh bantuan apa hari ini?" description="Cari layanan lokal dan pesan langsung dari mitra terverifikasi." />
+    <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
+
+    <form className="customer-home-search" role="search" onSubmit={searchServices}>
+      <Icon name="search" size={20} />
+      <input
+        aria-label="Cari layanan"
+        placeholder="Contoh: servis AC, bersih-bersih rumah..."
+        value={searchValue}
+        onChange={(event) => setSearchValue(event.target.value)}
+      />
+      <Button type="submit">Cari layanan</Button>
+    </form>
+
+    {stats && <div className="metrics-grid customer-metrics" aria-label="Ringkasan pesanan">
+      <MetricCard label="Total pesanan" value={stats.totalBookings} icon="calendar" />
+      <MetricCard label="Sedang berjalan" value={stats.waitingBookings} icon="clock" accent="amber" />
+      <MetricCard label="Selesai" value={stats.completedBookings} icon="check" accent="blue" />
+    </div>}
+    {!stats && <div className="customer-load-retry"><Button variant="secondary" onClick={() => loadDashboard()} disabled={loading}>Muat ulang ringkasan</Button></div>}
+
+    <div className="section-heading-inline customer-section-heading">
+      <div><div className="eyebrow">LAYANAN TERSEDIA</div><h2>Temukan layanan untuk Anda</h2></div>
+      <Link className="text-link" to="/customer/services">Lihat semua <Icon name="arrowRight" size={15} /></Link>
     </div>
-    <div className="section-heading-inline"><div><div className="eyebrow">PILIHAN LAYANAN</div><h2>Layanan untuk kebutuhan Anda</h2></div><Link className="text-link" to="/customer/services">Lihat semua <Icon name="arrowRight" size={15} /></Link></div>
-    <div className="customer-service-grid">{services.map((service) => <article className="panel customer-service-card" key={service.id}><div className="service-card-top"><span className="category-symbol"><Icon name="briefcase" size={19} /></span><span className="service-category-text">{service.category?.name}</span></div><h3>{service.title}</h3><p>{service.description}</p><div className="customer-service-bottom"><div><strong>{formatCurrency(service.price)}</strong><small>{service.mitraName}</small></div><Link to="/customer/services" className="text-link">Lihat layanan <Icon name="arrowRight" size={15} /></Link></div></article>)}</div>
+    {servicesFailed ? <div className="customer-service-empty"><EmptyState title="Layanan tidak dapat dimuat" description="Periksa koneksi Anda, lalu coba lagi." action={<Button variant="secondary" onClick={() => loadDashboard()} disabled={loading}>Coba lagi</Button>} /></div> : services.length ? <div className="customer-service-grid">
+      {services.map((service) => <article className="panel customer-service-card" key={service.id}>
+        <div className="service-card-top">
+          <span className="category-symbol"><Icon name="briefcase" size={18} /></span>
+          <span className="service-category-text">{service.category?.name}</span>
+        </div>
+        <h3>{service.title}</h3>
+        <p>{service.description}</p>
+        <div className="service-provider">
+          <span className="provider-avatar">{service.mitraName?.charAt(0) || "M"}</span>
+          <div><strong>{service.mitraName}</strong><small>{service.mitraCity || service.serviceArea || "Area layanan belum dicantumkan"}</small></div>
+        </div>
+        <div className="customer-service-bottom">
+          <div><strong>{formatCurrency(service.price)}</strong><small>Estimasi {service.estimatedMinutes} menit</small></div>
+        </div>
+        <div className="service-card-actions">
+          <Link className="button button-secondary" to={`/customer/services?q=${encodeURIComponent(service.title)}`}>Lihat Detail</Link>
+          <Button onClick={() => setSelectedService(service)}>Pesan Sekarang</Button>
+        </div>
+      </article>)}
+    </div> : <div className="customer-service-empty">
+      <EmptyState title="Belum ada layanan tersedia" description="Coba cari kembali nanti atau lihat katalog layanan." action={<Link className="button button-secondary" to="/customer/services">Buka katalog layanan</Link>} />
+    </div>}
+    {selectedService && <BookingDialog service={selectedService} onClose={() => setSelectedService(null)} onCreated={bookingCreated} />}
   </>;
 }

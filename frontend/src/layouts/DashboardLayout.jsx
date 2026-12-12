@@ -112,7 +112,7 @@ export default function DashboardLayout() {
   return (
     <div className="app-shell">
       {mobileOpen && <button className="mobile-backdrop" aria-label="Tutup menu" onClick={() => setMobileOpen(false)} />}
-      <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
+      <aside className={`sidebar ${user.role === "CUSTOMER" ? "customer-sidebar" : ""} ${mobileOpen ? "open" : ""}`}>
         <Link className="brand-lockup" to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
           <BrandMark />
           <span><strong>panggil<span>aja</span></strong><small>LAYANAN LOKAL</small></span>
@@ -149,7 +149,7 @@ export default function DashboardLayout() {
         </div>
       </aside>
 
-      <main className="main-area">
+      <main className={`main-area ${user.role === "CUSTOMER" ? "customer-main-area" : ""}`}>
         <header className="topbar">
           <div className="topbar-left">
             <button className="mobile-menu-button" onClick={() => setMobileOpen(true)} aria-label="Buka menu navigasi" aria-controls="primary-navigation" aria-expanded={mobileOpen}>
@@ -192,6 +192,11 @@ export default function DashboardLayout() {
         <div className="page-content"><Outlet /></div>
         <footer className="app-footer"><span>© 2026 PanggilAja Prototype</span><span>Platform layanan lokal untuk semua</span></footer>
       </main>
+      {user.role === "CUSTOMER" && <nav className="customer-bottom-nav" aria-label="Navigasi customer">
+        <NavLink to="/customer" end aria-label="Beranda" className={({ isActive }) => isActive ? "active" : ""}><Icon name="home" size={19} /><span>Beranda</span></NavLink>
+        <NavLink to="/customer/services" aria-label="Cari Layanan" className={({ isActive }) => isActive ? "active" : ""}><Icon name="search" size={19} /><span>Cari Layanan</span></NavLink>
+        <NavLink to="/customer/bookings" aria-label="Pesanan Saya" className={({ isActive }) => isActive ? "active" : ""}><Icon name="calendar" size={19} /><span>Pesanan Saya</span></NavLink>
+      </nav>}
       {logoutConfirmOpen && <ConfirmDialog
         title="Keluar dari akun?"
         description="Apakah Anda yakin ingin mengakhiri sesi PanggilAja?"
