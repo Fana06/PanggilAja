@@ -1,6 +1,6 @@
 # PanggilAja — Web Prototype
 
-Prototype marketplace layanan berbasis web dengan tiga role: **Admin, Mitra, dan Customer**.
+Prototype platform **layanan kebersihan on-demand** dengan tiga role: **Admin, Mitra, dan Customer**. Customer dapat menemukan dan memesan jasa kebersihan untuk rumah/kantor; Mitra hanya dapat menawarkan pekerjaan kebersihan.
 
 ## Stack
 
@@ -82,7 +82,7 @@ Ada juga akun calon mitra berstatus **PENDING** untuk mencoba proses verifikasi:
 
 1. Login sebagai admin, buka menu **Verifikasi Mitra**, lalu setujui akun calon mitra.
 2. Login sebagai mitra aktif, buka **Layanan**, lalu tambah atau ubah layanan.
-3. Login sebagai customer, cari layanan, lalu buat pesanan.
+3. Login sebagai customer, cari layanan kebersihan (mis. deep cleaning atau cuci sofa), lalu buat pesanan.
 4. Login sebagai mitra, terima pesanan, mulai pekerjaan, lalu ajukan penyelesaian.
 5. Login sebagai customer, konfirmasi penyelesaian dan berikan ulasan.
 6. Admin dapat memantau pengguna dan seluruh pemesanan.
@@ -100,7 +100,15 @@ npm run db:setup         # Generate + apply initial migration + seed
 npm run db:deploy        # Apply committed migrations
 ```
 
-> `db:setup` menjalankan migration awal yang sudah disertakan di folder `backend/prisma/migrations`, lalu mengisi data demo. Untuk perubahan schema berikutnya, jalankan `npm run db:migrate` pada database development dan commit migration baru ke Git. Di server, gunakan `npm run db:deploy`.
+> `db:setup` menerapkan seluruh migration yang tersedia lalu mengisi data demo; gunakan hanya pada lingkungan lokal yang memang akan diberi seed. Migration `20261212143000_cleaning_only_business_scope` mengarahkan semua service ke kategori inti `Kebersihan`, menonaktifkan layanan aktif yang judulnya tidak menunjukkan pekerjaan kebersihan, dan menghapus kategori lama setelah relasi service dipindahkan. Record Service dan Booking tidak dihapus. Pada production, backup database, tinjau migration, lalu jalankan `npm run db:deploy` melalui prosedur rilis; jangan menjalankan seed production.
+
+## Ruang lingkup layanan
+
+- Kategori bisnis tunggal: **Kebersihan**.
+- Mitra menamai jenis pekerjaan kebersihan pada judul dan menjelaskan area/objek serta cakupan pekerjaan pada deskripsi.
+- Customer menemukan layanan dengan pencarian kata kunci, lalu membandingkan Mitra, harga, durasi, dan area layanan.
+- Layanan aktif lama yang tidak teridentifikasi sebagai kebersihan dinonaktifkan oleh migration; record layanan dan booking historis tetap dipertahankan.
+- Langkah pemeriksaan dan deployment data tersedia di [panduan scope dan migration kebersihan](./docs/cleaning-business-scope.md).
 
 ## Struktur folder
 

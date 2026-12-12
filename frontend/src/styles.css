@@ -314,7 +314,6 @@ tr:last-child td { border-bottom: 0; }
 .service-manage-card.inactive { opacity: .7; }
 .service-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 13px; }
 .category-symbol { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: #eaf4ff; color: #2563eb; font-size: 19px; }
-.service-category-text { color: #1e40af; font-size: var(--font-xs); font-weight: 700; letter-spacing: .3px; text-transform: uppercase; }
 .service-manage-card h2 { margin: 6px 0 8px; font: 800 var(--font-sm) var(--font-family); }
 .service-manage-card > p { color: #536782; font-size: var(--font-xs); line-height: 1.6; min-height: 48px; margin: 0 0 16px; }
 .service-price-line { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #edf1ed; padding-top: 12px; }
@@ -363,7 +362,6 @@ tr:last-child td { border-bottom: 0; }
 .customer-service-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-4); }
 .customer-service-card { padding: 18px; display: flex; flex-direction: column; min-width: 0; }
 .customer-service-card .service-card-top { justify-content: flex-start; gap: 10px; min-width: 0; }
-.customer-service-card .service-category-text { min-width: 0; overflow-wrap: anywhere; }
 .discover-grid .service-card-top .status-badge { margin-left: auto; }
 .customer-service-card h3 { font: 800 var(--font-base) var(--font-family); line-height: 1.4; margin: 7px 0 6px; }
 .customer-service-card > p { min-height: 42px; color: #536782; font-size: var(--font-sm); line-height: 1.55; margin: 0 0 12px; }

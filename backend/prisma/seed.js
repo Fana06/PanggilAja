@@ -39,8 +39,8 @@ async function main() {
   });
   await prisma.mitraProfile.upsert({
     where: { userId: mitra.id },
-    update: { businessName: "Budi Teknik & Service", description: "Layanan perawatan dan perbaikan rumah", phone: "081234567890", city: "Yogyakarta", serviceArea: "Yogyakarta dan sekitarnya", verificationStatus: "APPROVED" },
-    create: { userId: mitra.id, businessName: "Budi Teknik & Service", description: "Layanan perawatan dan perbaikan rumah", phone: "081234567890", city: "Yogyakarta", serviceArea: "Yogyakarta dan sekitarnya", verificationStatus: "APPROVED" }
+    update: { businessName: "Budi Jasa Kebersihan", description: "Tenaga kebersihan on-demand untuk rumah dan kantor.", phone: "081234567890", city: "Yogyakarta", serviceArea: "Yogyakarta dan sekitarnya", verificationStatus: "APPROVED" },
+    create: { userId: mitra.id, businessName: "Budi Jasa Kebersihan", description: "Tenaga kebersihan on-demand untuk rumah dan kantor.", phone: "081234567890", city: "Yogyakarta", serviceArea: "Yogyakarta dan sekitarnya", verificationStatus: "APPROVED" }
   });
 
   const customer = await upsertUser({
@@ -65,31 +65,22 @@ async function main() {
   });
   await prisma.mitraProfile.upsert({
     where: { userId: pendingMitra.id },
-    update: { businessName: "Rizky Home Care", description: "Jasa perawatan rumah", phone: "081300000001", city: "Bantul", serviceArea: "Bantul", verificationStatus: "PENDING" },
-    create: { userId: pendingMitra.id, businessName: "Rizky Home Care", description: "Jasa perawatan rumah", phone: "081300000001", city: "Bantul", serviceArea: "Bantul", verificationStatus: "PENDING" }
+    update: { businessName: "Rizky Jasa Kebersihan", description: "Layanan kebersihan rumah sesuai kebutuhan customer.", phone: "081300000001", city: "Bantul", serviceArea: "Bantul", verificationStatus: "PENDING" },
+    create: { userId: pendingMitra.id, businessName: "Rizky Jasa Kebersihan", description: "Layanan kebersihan rumah sesuai kebutuhan customer.", phone: "081300000001", city: "Bantul", serviceArea: "Bantul", verificationStatus: "PENDING" }
   });
 
-  const categoryData = [
-    { name: "Perbaikan Rumah", slug: "perbaikan-rumah", icon: "⌂" },
-    { name: "Elektronik", slug: "elektronik", icon: "▣" },
-    { name: "Kebersihan", slug: "kebersihan", icon: "✦" },
-    { name: "Kendaraan", slug: "kendaraan", icon: "◉" },
-    { name: "Jasa Harian", slug: "jasa-harian", icon: "✳" }
-  ];
-
-  const categories = {};
-  for (const category of categoryData) {
-    categories[category.slug] = await prisma.serviceCategory.upsert({
-      where: { slug: category.slug },
-      update: category,
-      create: category
-    });
-  }
+  const category = await prisma.serviceCategory.upsert({
+    where: { slug: "kebersihan" },
+    update: { name: "Kebersihan", icon: "✦" },
+    create: { name: "Kebersihan", slug: "kebersihan", icon: "✦" }
+  });
 
   const services = [
-    { title: "Servis AC Rumah", description: "Pembersihan filter, pengecekan freon, dan pemeriksaan kondisi AC rumah.", price: "125000", estimatedMinutes: 90, categoryId: categories.elektronik.id },
-    { title: "Perbaikan Keran & Pipa", description: "Pengecekan kebocoran dan perbaikan instalasi air ringan.", price: "85000", estimatedMinutes: 60, categoryId: categories["perbaikan-rumah"].id },
-    { title: "Pembersihan Kamar", description: "Pembersihan kamar dan area rumah dengan perlengkapan standar.", price: "75000", estimatedMinutes: 90, categoryId: categories.kebersihan.id }
+    { title: "Pembersihan Rumah Rutin", description: "Menyapu, mengepel, mengelap permukaan, dan merapikan ruang utama sesuai cakupan yang disepakati.", price: "150000", estimatedMinutes: 120, categoryId: category.id },
+    { title: "Deep Cleaning Kamar Mandi", description: "Pembersihan mendalam pada lantai, dinding, kloset, wastafel, dan kerak ringan kamar mandi.", price: "100000", estimatedMinutes: 90, categoryId: category.id },
+    { title: "Cuci Sofa dan Kasur", description: "Pembersihan kain sofa atau kasur dengan vacuum dan perlakuan noda ringan.", price: "175000", estimatedMinutes: 120, categoryId: category.id },
+    { title: "Pembersihan Pasca Renovasi", description: "Membersihkan debu konstruksi pada lantai, permukaan, dan area dalam ruang setelah renovasi.", price: "300000", estimatedMinutes: 240, categoryId: category.id },
+    { title: "Pembersihan Kantor", description: "Menyapu, mengepel, membersihkan meja dan area kerja, serta mengosongkan tempat sampah.", price: "250000", estimatedMinutes: 180, categoryId: category.id }
   ];
 
   for (const service of services) {

@@ -4,6 +4,7 @@ import { prisma } from "../config/prisma.js";
 import { authenticate, authorize, requireActiveAccount } from "../middleware/auth.js";
 import { asyncHandler, toNumber } from "../utils/http.js";
 import { notifyUser, writeAudit } from "../utils/audit.js";
+import { cleaningTitleKeywords } from "../utils/cleaningScope.js";
 import {
   removeUploadedFiles,
   safeOriginalName,
@@ -21,6 +22,9 @@ const reviewTagsByRating = {
   2: ["Pelayanan kurang memuaskan", "Terlambat", "Hasil kurang rapi", "Komunikasi kurang", "Perlu banyak perbaikan"],
   1: ["Tidak responsif", "Sangat terlambat", "Hasil tidak sesuai", "Pelayanan mengecewakan", "Tidak memenuhi kesepakatan"]
 };
+const cleaningTitleConditions = cleaningTitleKeywords.map((keyword) => ({
+  title: { contains: keyword, mode: "insensitive" }
+}));
 const bookingInclude = {
   service: { include: { category: true } },
   customer: { select: { id: true, name: true, email: true, customerProfile: true } },
@@ -71,7 +75,13 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
   }
 
   const service = await prisma.service.findFirst({
-    where: { id: input.serviceId, isActive: true, mitra: { is: { status: "ACTIVE" } } }
+    where: {
+      id: input.serviceId,
+      isActive: true,
+      mitra: { is: { status: "ACTIVE" } },
+      category: { is: { slug: "kebersihan" } },
+      OR: cleaningTitleConditions
+    }
   });
   if (!service) return res.status(404).json({ message: "Layanan tidak tersedia." });
 

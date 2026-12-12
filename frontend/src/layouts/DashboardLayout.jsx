@@ -115,7 +115,7 @@ export default function DashboardLayout() {
       <aside className={`sidebar ${user.role === "CUSTOMER" ? "customer-sidebar" : ""} ${mobileOpen ? "open" : ""}`}>
         <Link className="brand-lockup" to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
           <BrandMark />
-          <span><strong>panggil<span>aja</span></strong><small>LAYANAN LOKAL</small></span>
+          <span><strong>panggil<span>aja</span></strong><small>KEBERSIHAN ON-DEMAND</small></span>
         </Link>
         <div className="workspace-label">WORKSPACE</div>
         <div className="role-switcher"><span className="role-dot" />{roleLabels[user.role]}</div>
@@ -160,7 +160,7 @@ export default function DashboardLayout() {
             </div>
           </div>
           <div className="topbar-actions">
-            <div className="topbar-date">Platform layanan lokal</div>
+            <div className="topbar-date">Layanan kebersihan on-demand</div>
             {!isRestrictedMitra && <div className="notification-wrap">
               <button
                 className="icon-button notification-button"
@@ -190,7 +190,7 @@ export default function DashboardLayout() {
           </div>
         </header>
         <div className="page-content"><Outlet /></div>
-        <footer className="app-footer"><span>© 2026 PanggilAja Prototype</span><span>Platform layanan lokal untuk semua</span></footer>
+        <footer className="app-footer"><span>© 2026 PanggilAja Prototype</span><span>Layanan kebersihan on-demand untuk rumah dan kantor</span></footer>
       </main>
       {user.role === "CUSTOMER" && <nav className="customer-bottom-nav" aria-label="Navigasi customer">
         <NavLink to="/customer" end aria-label="Beranda" className={({ isActive }) => isActive ? "active" : ""}><Icon name="home" size={19} /><span>Beranda</span></NavLink>

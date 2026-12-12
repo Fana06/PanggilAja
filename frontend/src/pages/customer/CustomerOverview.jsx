@@ -67,14 +67,14 @@ export default function CustomerOverview() {
   if (loading) return <Loading />;
 
   return <>
-    <PageHeading eyebrow="BERANDA CUSTOMER" title="Butuh bantuan apa hari ini?" description="Cari layanan lokal dan pesan langsung dari mitra terverifikasi." />
+    <PageHeading eyebrow="LAYANAN KEBERSIHAN ON-DEMAND" title="Butuh bantuan apa hari ini?" description="Temukan tenaga kebersihan untuk rumah dan kebutuhan Anda." />
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
 
     <form className="customer-home-search" role="search" onSubmit={searchServices}>
       <Icon name="search" size={20} />
       <input
         aria-label="Cari layanan"
-        placeholder="Contoh: servis AC, bersih-bersih rumah..."
+        placeholder="Contoh: deep cleaning, cuci sofa, kamar mandi..."
         value={searchValue}
         onChange={(event) => setSearchValue(event.target.value)}
       />
@@ -96,7 +96,6 @@ export default function CustomerOverview() {
       {services.map((service) => <article className="panel customer-service-card" key={service.id}>
         <div className="service-card-top">
           <span className="category-symbol"><Icon name="briefcase" size={18} /></span>
-          <span className="service-category-text">{service.category?.name}</span>
         </div>
         <h3>{service.title}</h3>
         <p>{service.description}</p>
@@ -113,7 +112,7 @@ export default function CustomerOverview() {
         </div>
       </article>)}
     </div> : <div className="customer-service-empty">
-      <EmptyState title="Belum ada layanan tersedia" description="Coba cari kembali nanti atau lihat katalog layanan." action={<Link className="button button-secondary" to="/customer/services">Buka katalog layanan</Link>} />
+      <EmptyState title="Belum ada layanan kebersihan tersedia" description="Cari kembali nanti atau lihat layanan kebersihan lainnya." action={<Link className="button button-secondary" to="/customer/services">Lihat layanan kebersihan</Link>} />
     </div>}
     {selectedService && <BookingDialog service={selectedService} onClose={() => setSelectedService(null)} onCreated={bookingCreated} />}
   </>;
