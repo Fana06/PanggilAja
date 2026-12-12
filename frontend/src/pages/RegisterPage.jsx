@@ -4,12 +4,16 @@ import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
 import { BrandMark } from "../components/Icons";
 import PasswordField from "../components/PasswordField";
+import {
+  DEFAULT_MITRA_BUSINESS_TYPE,
+  MITRA_BUSINESS_TYPE_OPTIONS
+} from "../utils/mitraRequirements";
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { register, login } = useAuth();
   const navigate = useNavigate();
   const [role, setRole] = useState("CUSTOMER");
-  const [form, setForm] = useState({ name: "", email: "", password: "", passwordConfirm: "", businessName: "", phone: "", city: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", passwordConfirm: "", businessType: DEFAULT_MITRA_BUSINESS_TYPE, phone: "", city: "" });
   const [feedback, setFeedback] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -19,7 +23,7 @@ export default function RegisterPage() {
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)
     && form.password.length >= 8
     && form.password === form.passwordConfirm
-    && (role !== "MITRA" || form.businessName.trim().length >= 2);
+    && (role !== "MITRA" || form.businessType === DEFAULT_MITRA_BUSINESS_TYPE);
   const submit = async (event) => {
     event.preventDefault();
     if (!valid) return;
@@ -27,6 +31,19 @@ export default function RegisterPage() {
     setSubmitting(true);
     try {
       const result = await register({ ...form, role });
+      if (role === "MITRA") {
+        try {
+          await login({ email: form.email, password: form.password });
+        } catch (loginError) {
+          setFeedback({
+            type: "success",
+            message: `${result.message} Sesi otomatis gagal: ${loginError.message} Masuk untuk melengkapi dokumen wajib.`
+          });
+          return;
+        }
+        navigate("/mitra/verification", { replace: true });
+        return;
+      }
       setFeedback({ type: "success", message: result.message });
       setTimeout(() => navigate("/login", { replace: true }), 1500);
     } catch (error) { setFeedback({ type: "error", message: error.message }); }
@@ -47,7 +64,12 @@ export default function RegisterPage() {
           </div>
           <form onSubmit={submit} className="form-stack">
             <label className="field-label">Nama lengkap<input value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Nama Anda" required minLength={2} /></label>
-            {role === "MITRA" && <label className="field-label">Nama usaha<input value={form.businessName} onChange={(e) => update("businessName", e.target.value)} placeholder="Contoh: Jasa Kebersihan Bersih Bersama" required /></label>}
+            {role === "MITRA" && <>
+              <label className="field-label">Jenis usaha<select value={form.businessType} onChange={(e) => update("businessType", e.target.value)} required>
+                {MITRA_BUSINESS_TYPE_OPTIONS.map(({ value, label, enabled }) => <option value={value} disabled={!enabled} key={value}>{enabled ? label : `${label} (Coming Soon)`}</option>)}
+              </select></label>
+              <p className="field-hint">Saat ini PanggilAja menerima mitra jasa kebersihan. Nama usaha dapat dilengkapi setelah masuk ke profil.</p>
+            </>}
             <div className="form-grid-two">
               <label className="field-label">Email<input type="email" value={form.email} onChange={(e) => update("email", e.target.value)} placeholder="nama@email.com" required /></label>
               <label className="field-label">Nomor HP<input type="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="08xxxxxxxxxx" maxLength={30} pattern="\+?[0-9][0-9\s().-]{5,29}" title="Masukkan nomor telepon yang valid." /></label>

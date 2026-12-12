@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Alert, Button, PageHeading, StatusBadge } from "../components/UI";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
+import { MITRA_BUSINESS_TYPE_LABELS } from "../utils/mitraRequirements";
 
 const roleLabels = { ADMIN: "Administrator", MITRA: "Mitra layanan", CUSTOMER: "Customer" };
 
@@ -109,6 +110,7 @@ export default function ProfilePage() {
             <h2>{profile.name}</h2>
             <p>{profile.email}</p>
             <span className="role-pill">{roleLabels[profile.role] || profile.role}</span>
+            {profile.role === "MITRA" && <div className="profile-business-type"><span>Jenis usaha</span><strong>{MITRA_BUSINESS_TYPE_LABELS[profile.businessType] || "Belum ditentukan"}</strong></div>}
             <div className="profile-summary-status"><span>Status akun</span><StatusBadge status={profile.status} /></div>
             <p className="profile-summary-note">Email, peran, dan status akun dikelola secara aman dan tidak dapat diubah dari halaman ini.</p>
           </section>

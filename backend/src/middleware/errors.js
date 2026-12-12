@@ -17,7 +17,7 @@ export function errorHandler(error, req, res, next) {
   }
   if (error?.name === "MulterError") {
     const message = error.code === "LIMIT_FILE_SIZE"
-      ? "Ukuran file melebihi batas yang diizinkan."
+      ? "Ukuran file maksimal 5 MB."
       : error.code === "LIMIT_FILE_COUNT"
         ? "Jumlah file melebihi batas yang diizinkan."
         : "Unggahan file tidak valid.";

@@ -17,11 +17,12 @@ const acceptedMimeTypes = new Map([
 ]);
 
 const imageMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+export const MAX_VERIFICATION_DOCUMENT_SIZE = 5 * 1024 * 1024;
 
-function isAllowedFile(file, imagesOnly) {
+export function isAllowedFile(file, imagesOnly = false) {
   const extension = extname(file.originalname).toLowerCase();
   const expectedMime = acceptedMimeTypes.get(extension);
-  return expectedMime && expectedMime === file.mimetype && (!imagesOnly || imageMimeTypes.has(file.mimetype));
+  return Boolean(expectedMime && expectedMime === file.mimetype && (!imagesOnly || imageMimeTypes.has(file.mimetype)));
 }
 
 function storage(imagesOnly) {
@@ -47,7 +48,7 @@ function createUploader({ imagesOnly = false, fileSize, files = 1 }) {
   });
 }
 
-export const uploadVerificationDocument = createUploader({ fileSize: 10 * 1024 * 1024 }).single("file");
+export const uploadVerificationDocument = createUploader({ fileSize: MAX_VERIFICATION_DOCUMENT_SIZE }).single("file");
 export const uploadBookingPhotos = createUploader({ imagesOnly: true, fileSize: 5 * 1024 * 1024, files: 5 }).array("files", 5);
 
 export function safeOriginalName(filename) {

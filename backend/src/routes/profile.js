@@ -48,7 +48,7 @@ const profileSchemas = {
 
 const profileInclude = {
   customerProfile: { select: { phone: true, address: true, city: true } },
-  mitraProfile: { select: { businessName: true, description: true, phone: true, address: true, city: true, serviceArea: true } }
+  mitraProfile: { select: { businessName: true, businessType: true, description: true, phone: true, address: true, city: true, serviceArea: true } }
 };
 
 function serializeProfile(user) {

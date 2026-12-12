@@ -3,14 +3,20 @@
 ## Fitur dan akses
 
 - Mitra `PENDING`/`REJECTED` dapat login untuk memeriksa verifikasi, memperbaiki profil, dan mengelola dokumen. Route operasional tetap mensyaratkan akun `ACTIVE` dan Mitra `APPROVED`.
-- Mitra dapat mengunggah maksimal 10 dokumen verifikasi (PDF/JPG/JPEG/PNG/WEBP, masing-masing maksimal 10 MB). Jenis dokumen adalah kategori bantuan peninjauan, bukan pernyataan persyaratan hukum.
+- Pendaftaran Mitra memilih jenis usaha `CLEANING` (Jasa Kebersihan). `ERRAND` (Jasa Suruh) tersimpan sebagai opsi enum untuk kompatibilitas, tetapi belum dapat dipilih, didaftarkan, diverifikasi, atau diaktifkan.
+- Saat pendaftaran baru, `businessName` diinisialisasi dari nama pemilik dan tetap dapat diedit dari Profil. Migrasi menambahkan `businessType` terpisah dengan default `CLEANING`; nama usaha yang sudah ada tidak diubah.
+- Verifikasi baru mewajibkan tepat lima dokumen: Formulir pendaftaran, Fotokopi KTP, Fotokopi KK, SKCK, dan Surat sehat. Admin tidak dapat menyetujui Mitra sebelum kelimanya tersedia; pengajuan ulang juga memeriksa kelengkapan di backend.
+- Dokumen wajib menerima PDF/JPG/JPEG/PNG/WEBP, maksimal 5 MB per file. Mengunggah ulang jenis yang sama mengganti versi aktif secara atomik. Dokumen lama dengan enum generik tetap tersimpan dan dapat dibuka, tetapi tidak dihitung sebagai dokumen wajib baru.
 - Foto completion dan foto ulasan dibatasi maksimal 5 per booking, JPG/JPEG/PNG/WEBP, maksimal 5 MB per file.
 - File menggunakan nama acak dan disimpan di `UPLOAD_DIR`, bukan direktori publik. Metadata dan relasi disimpan di PostgreSQL. Endpoint baca memeriksa sesi, role, dan kepemilikan.
+- File verifikasi hanya dapat dibaca Mitra pemilik atau Admin aktif melalui endpoint privat; respons memakai `private, no-store` dan `X-Content-Type-Options: nosniff`. Jangan mount `UPLOAD_DIR` sebagai static/public directory.
 - Review menyimpan rating 1-5, tag opsional, komentar opsional, dan foto opsional; hanya customer pemilik booking `COMPLETED` yang dapat mengirimkannya.
 
 ## Migrasi database
 
-Migration `20261212120000_verification_documents_and_booking_photos` menambahkan kolom dan tabel baru tanpa menghapus atau mengubah data lama. Pada Debian, deploy kode beserta migration, pastikan `DATABASE_URL` menunjuk database production yang benar, lalu jalankan:
+Migration `20261212120000_verification_documents_and_booking_photos` dan `20261212153000_mitra_business_type_required_documents` menambahkan kolom/enum tanpa menghapus dokumen, riwayat verifikasi, relasi booking, atau nama usaha lama. Migrasi bisnis menetapkan `CLEANING` untuk semua profil yang sudah ada dan mempertahankan seluruh nilai lama pada enum dokumen.
+
+Sebelum deployment, backup database dan direktori unggahan, lalu tinjau database target. Pada Debian, deploy kode beserta migration, pastikan `DATABASE_URL` menunjuk database production yang benar, lalu jalankan:
 
 ```sh
 npm ci
@@ -18,7 +24,7 @@ npm run db:generate
 npm run db:deploy
 ```
 
-Jalankan `db:deploy` satu kali sebelum API baru menerima traffic. Perintah ini menerapkan migration yang sudah di-commit; jangan menggunakan `db:push` untuk production. Tidak ada perubahan pada port aplikasi, password database, session secret, atau volume PostgreSQL.
+Jalankan `db:deploy` satu kali sebelum API baru menerima traffic. Perintah ini menerapkan migration yang sudah di-commit; jangan menggunakan `db:push`, seed production, atau reset database. Jangan mengubah password database, session secret, atau volume PostgreSQL.
 
 ## Penyimpanan persisten
 

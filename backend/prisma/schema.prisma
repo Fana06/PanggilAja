@@ -29,12 +29,22 @@ enum VerificationStatus {
   REJECTED
 }
 
+enum MitraBusinessType {
+  CLEANING
+  ERRAND
+}
+
 enum VerificationDocumentType {
   IDENTITY
   BUSINESS
   CERTIFICATE
   PORTFOLIO
   OTHER
+  FORMULIR_PENDAFTARAN
+  KTP
+  KK
+  SKCK
+  SURAT_SEHAT
 }
 
 enum BookingStatus {
@@ -94,6 +104,7 @@ model MitraProfile {
   id                  String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId              String                      @unique @db.Uuid
   businessName        String
+  businessType        MitraBusinessType           @default(CLEANING)
   description         String?
   phone               String?
   address             String?

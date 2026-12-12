@@ -4,6 +4,10 @@ import { prisma } from "../config/prisma.js";
 import { authenticate, authorize, requireActiveAccount } from "../middleware/auth.js";
 import { asyncHandler, publicUser, toNumber } from "../utils/http.js";
 import { notifyUser, writeAudit } from "../utils/audit.js";
+import {
+  missingRequiredVerificationDocuments,
+  REQUIRED_VERIFICATION_DOCUMENT_TYPES
+} from "../utils/mitraRequirements.js";
 
 const router = Router();
 router.use(authenticate, authorize("ADMIN"), requireActiveAccount);
@@ -29,7 +33,10 @@ router.get("/mitras", asyncHandler(async (req, res) => {
     where: status ? { verificationStatus: status } : {},
     include: {
       user: { select: { id: true, name: true, email: true, status: true, createdAt: true } },
-      documents: { select: { id: true, documentType: true, originalName: true, mimeType: true, size: true, createdAt: true } },
+      documents: {
+        select: { id: true, documentType: true, originalName: true, mimeType: true, size: true, createdAt: true },
+        orderBy: { createdAt: "desc" }
+      },
       verificationEvents: {
         select: { status: true, rejectionReason: true, missingRequirements: true, createdAt: true },
         orderBy: { createdAt: "desc" },
@@ -77,9 +84,21 @@ router.patch("/mitras/:userId/decision", asyncHandler(async (req, res) => {
     await tx.$queryRaw`SELECT "id" FROM "mitra_profiles" WHERE "id" = ${profile.id}::uuid FOR UPDATE`;
     const currentProfile = await tx.mitraProfile.findUnique({ where: { id: profile.id }, include: { user: true } });
     if (!currentProfile || currentProfile.verificationStatus !== "PENDING" || currentProfile.user.status !== "PENDING") {
-      const error = new Error("Keputusan hanya dapat diberikan pada pendaftaran yang sedang menunggu verifikasi.");
-      error.status = 409;
-      throw error;
+      return { error: "INVALID_STATUS" };
+    }
+    if (approved && currentProfile.businessType !== "CLEANING") {
+      return { error: "UNSUPPORTED_BUSINESS" };
+    }
+    if (approved) {
+      const documents = await tx.mitraVerificationDocument.findMany({
+        where: {
+          mitraProfileId: currentProfile.id,
+          documentType: { in: REQUIRED_VERIFICATION_DOCUMENT_TYPES }
+        },
+        select: { documentType: true }
+      });
+      const missingDocuments = missingRequiredVerificationDocuments(documents);
+      if (missingDocuments.length) return { missingDocuments };
     }
     const updatedProfile = await tx.mitraProfile.update({
       where: { userId: currentProfile.userId },
@@ -112,6 +131,19 @@ router.patch("/mitras/:userId/decision", asyncHandler(async (req, res) => {
     });
     return { ...updatedProfile, user: updatedUser };
   });
+  if (result.error === "INVALID_STATUS") {
+    return res.status(409).json({ message: "Keputusan hanya dapat diberikan pada pendaftaran yang sedang menunggu verifikasi." });
+  }
+  if (result.error === "UNSUPPORTED_BUSINESS") {
+    return res.status(409).json({ message: "Jenis usaha ini belum tersedia untuk disetujui." });
+  }
+  if (result.missingDocuments) {
+    const missingLabels = result.missingDocuments.map(({ label }) => label);
+    return res.status(409).json({
+      message: `Tidak dapat menyetujui mitra. Dokumen wajib belum lengkap: ${missingLabels.join(", ")}.`,
+      missingDocuments: result.missingDocuments
+    });
+  }
   await writeAudit({ actorId: req.user.id, action: approved ? "MITRA_APPROVED" : "MITRA_REJECTED", entityType: "MitraProfile", entityId: profile.id });
   res.json({ mitra: result, message: approved ? "Mitra berhasil disetujui." : "Pendaftaran mitra ditolak." });
 }));
@@ -142,8 +174,9 @@ router.patch("/users/:id/status", asyncHandler(async (req, res) => {
     include: { mitraProfile: true }
   });
   if (!target || target.role === "ADMIN") return res.status(404).json({ message: "Pengguna tidak ditemukan atau tidak dapat diubah." });
-  if (target.role === "MITRA" && input.status === "ACTIVE" && target.mitraProfile?.verificationStatus !== "APPROVED") {
-    return res.status(409).json({ message: "Mitra harus disetujui melalui menu Verifikasi Mitra sebelum akun diaktifkan." });
+  if (target.role === "MITRA" && input.status === "ACTIVE"
+    && (target.mitraProfile?.verificationStatus !== "APPROVED" || target.mitraProfile?.businessType !== "CLEANING")) {
+    return res.status(409).json({ message: "Mitra jasa kebersihan harus disetujui melalui menu Verifikasi Mitra sebelum akun diaktifkan." });
   }
   const updated = await prisma.user.update({ where: { id: target.id }, data: { status: input.status } });
   await notifyUser(target.id, input.status === "ACTIVE" ? "Akun diaktifkan" : "Akun ditangguhkan", input.status === "ACTIVE" ? "Akun Anda telah diaktifkan kembali." : "Akun Anda ditangguhkan oleh administrator.");

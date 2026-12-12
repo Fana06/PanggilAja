@@ -6,6 +6,7 @@ import { prisma } from "../config/prisma.js";
 import { authenticate } from "../middleware/auth.js";
 import { asyncHandler, publicUser } from "../utils/http.js";
 import { canAuthenticateUser } from "../utils/accountAccess.js";
+import { registerableMitraBusinessTypeSchema } from "../utils/mitraRequirements.js";
 
 const router = Router();
 const passwordSchema = z.string().min(8, "Password minimal 8 karakter.").max(128);
@@ -20,13 +21,10 @@ const registerSchema = z.object({
   password: passwordSchema,
   passwordConfirm: z.string().max(128).optional(),
   role: z.enum(["CUSTOMER", "MITRA"]),
-  businessName: z.string().trim().min(2).max(100).optional(),
+  businessType: registerableMitraBusinessTypeSchema,
   phone: optionalPhone,
   city: z.string().trim().max(80).optional()
 }).superRefine((data, context) => {
-  if (data.role === "MITRA" && !data.businessName) {
-    context.addIssue({ code: "custom", path: ["businessName"], message: "Nama usaha wajib diisi untuk pendaftaran mitra." });
-  }
   if (data.passwordConfirm !== undefined && data.password !== data.passwordConfirm) {
     context.addIssue({ code: "custom", path: ["passwordConfirm"], message: "Konfirmasi password tidak cocok." });
   }
@@ -82,7 +80,8 @@ router.post("/register", asyncHandler(async (req, res) => {
       const mitraProfile = await tx.mitraProfile.create({
         data: {
           userId: created.id,
-          businessName: input.businessName,
+          businessName: created.name,
+          businessType: input.businessType,
           phone: input.phone,
           city: input.city,
           verificationStatus: "PENDING"
@@ -97,7 +96,7 @@ router.post("/register", asyncHandler(async (req, res) => {
           data: admins.map((admin) => ({
             userId: admin.id,
             title: "Pendaftaran mitra baru",
-            message: `${created.name} mendaftarkan usaha ${input.businessName} untuk diverifikasi.`
+            message: `${created.name} mendaftar sebagai mitra jasa kebersihan untuk diverifikasi.`
           }))
         });
       }
@@ -107,7 +106,7 @@ router.post("/register", asyncHandler(async (req, res) => {
 
   res.status(201).json({
     message: input.role === "MITRA"
-      ? "Pendaftaran berhasil. Akun mitra menunggu verifikasi admin."
+      ? "Pendaftaran berhasil. Lengkapi lima dokumen wajib agar berkas Anda dapat ditinjau Admin."
       : "Registrasi berhasil. Silakan login.",
     user: { id: user.id, name: user.name, email: user.email, role: user.role, status: user.status }
   });

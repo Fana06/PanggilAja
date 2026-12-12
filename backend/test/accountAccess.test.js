@@ -5,7 +5,9 @@ import { canAuthenticateUser, hasActiveOperationalAccess } from "../src/utils/ac
 const user = (role, status, verificationStatus) => ({
   role,
   status,
-  mitraProfile: verificationStatus ? { verificationStatus } : null
+  mitraProfile: verificationStatus
+    ? { verificationStatus, businessType: "CLEANING" }
+    : null
 });
 
 test("pending and rejected Mitra may authenticate but cannot use operational routes", () => {
@@ -20,6 +22,8 @@ test("only active approved Mitra gets operational access", () => {
   assert.equal(hasActiveOperationalAccess(user("MITRA", "ACTIVE", "APPROVED")), true);
   assert.equal(hasActiveOperationalAccess(user("MITRA", "ACTIVE", "PENDING")), false);
   assert.equal(canAuthenticateUser(user("MITRA", "SUSPENDED", "APPROVED")), false);
+  assert.equal(canAuthenticateUser({ role: "MITRA", status: "ACTIVE", mitraProfile: { businessType: "ERRAND", verificationStatus: "APPROVED" } }), false);
+  assert.equal(hasActiveOperationalAccess({ role: "MITRA", status: "ACTIVE", mitraProfile: { businessType: "ERRAND", verificationStatus: "APPROVED" } }), false);
 });
 
 test("customer and admin session access remains status-gated", () => {

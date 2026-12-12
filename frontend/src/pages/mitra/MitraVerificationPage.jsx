@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Alert, Button, ConfirmDialog, Loading, StatusBadge, useFeedback } from "../../components/UI";
 import { api, formatDate } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { Icon } from "../../components/Icons";
+import {
+  MAX_VERIFICATION_DOCUMENT_SIZE,
+  MITRA_BUSINESS_TYPE_LABELS,
+  REQUIRED_VERIFICATION_DOCUMENTS,
+  VERIFICATION_DOCUMENT_ACCEPT,
+  currentVerificationDocuments
+} from "../../utils/mitraRequirements";
 
 const documentTypeLabels = {
   IDENTITY: "Dokumen identitas",
@@ -12,10 +19,11 @@ const documentTypeLabels = {
   PORTFOLIO: "Portofolio",
   OTHER: "Dokumen pendukung lainnya"
 };
+const acceptedExtensions = new Set([".pdf", ".jpg", ".jpeg", ".png", ".webp"]);
 const statusMessages = {
-  PENDING: "Dokumen dan informasi pendaftaran Anda sedang diperiksa oleh Admin.",
+  PENDING: "Admin hanya dapat menyelesaikan verifikasi setelah kelima dokumen wajib diunggah.",
   APPROVED: "Selamat! Pendaftaran Anda telah disetujui. Dashboard Mitra sekarang dapat digunakan.",
-  REJECTED: "Pendaftaran belum dapat disetujui."
+  REJECTED: "Pendaftaran belum dapat disetujui. Periksa catatan Admin, lengkapi dokumen wajib, lalu ajukan ulang."
 };
 const verificationStatusLabels = { PENDING: "Menunggu pemeriksaan", APPROVED: "Disetujui", REJECTED: "Perlu perbaikan" };
 
@@ -24,13 +32,13 @@ export default function MitraVerificationPage() {
   const navigate = useNavigate();
   const [verification, setVerification] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
+  const [uploadingType, setUploadingType] = useState(null);
   const [resubmitting, setResubmitting] = useState(false);
-  const [documentType, setDocumentType] = useState("IDENTITY");
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedFiles, setSelectedFiles] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const { feedback, success, error, clearFeedback } = useFeedback();
+  const fileInputRefs = useRef({});
 
   const load = async () => {
     const result = await api("/mitra/verification");
@@ -43,37 +51,65 @@ export default function MitraVerificationPage() {
   const profileFields = useMemo(() => verification ? [
     ["Nama pemilik", verification.user.name],
     ["Nama usaha", verification.businessName],
+    ["Jenis usaha", MITRA_BUSINESS_TYPE_LABELS[verification.businessType] || "Belum ditentukan"],
     ["Deskripsi usaha", verification.description],
     ["Nomor telepon", verification.phone],
     ["Kota / domisili", verification.city],
     ["Area layanan", verification.serviceArea]
   ] : [], [verification]);
   const completeCount = profileFields.filter(([, value]) => Boolean(value?.trim?.() || value)).length;
-  const canEditDocuments = verification && ["PENDING", "REJECTED"].includes(verification.status);
+  const documentsByType = useMemo(() => currentVerificationDocuments(verification?.documents), [verification?.documents]);
+  const completeDocumentCount = REQUIRED_VERIFICATION_DOCUMENTS.filter(({ type }) => documentsByType.has(type)).length;
+  const missingDocuments = REQUIRED_VERIFICATION_DOCUMENTS.filter(({ type }) => !documentsByType.has(type));
+  const legacyDocuments = (verification?.documents || []).filter(({ documentType }) => !REQUIRED_VERIFICATION_DOCUMENTS.some((required) => required.type === documentType));
+  const canEditDocuments = verification
+    && ["PENDING", "REJECTED"].includes(verification.status)
+    && ["PENDING", "REJECTED"].includes(verification.userStatus);
+  const uploading = uploadingType !== null;
 
-  const upload = async (event) => {
-    event.preventDefault();
-    if (!selectedFile) return;
-    const formElement = event.currentTarget;
-    if (selectedFile.size > 10 * 1024 * 1024) {
-      error("Ukuran dokumen maksimal 10 MB.");
+  const selectFile = (type, event) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+    if (!acceptedExtensions.has(extension)) {
+      setSelectedFiles((current) => ({ ...current, [type]: null }));
+      error("Format tidak didukung. Pilih PDF, JPG, JPEG, PNG, atau WEBP.");
       return;
     }
-    setUploading(true);
+    if (file.size > MAX_VERIFICATION_DOCUMENT_SIZE) {
+      setSelectedFiles((current) => ({ ...current, [type]: null }));
+      error("Ukuran file maksimal 5 MB per dokumen.");
+      return;
+    }
+    clearFeedback();
+    setSelectedFiles((current) => ({ ...current, [type]: file }));
+  };
+
+  const uploadDocument = async (type) => {
+    const selectedFile = selectedFiles[type];
+    if (!selectedFile) {
+      error("Pilih file dokumen sebelum mengunggah.");
+      return;
+    }
+    setUploadingType(type);
     clearFeedback();
     const body = new FormData();
-    body.append("documentType", documentType);
+    body.append("documentType", type);
     body.append("file", selectedFile);
     try {
       const result = await api("/mitra/verification/documents", { method: "POST", body });
-      setSelectedFile(null);
-      formElement.reset();
-      success(result.message);
-      await load();
+      setSelectedFiles((current) => ({ ...current, [type]: null }));
+      try {
+        await load();
+        success(result.message);
+      } catch (refreshError) {
+        error(`Dokumen berhasil diunggah, tetapi daftar belum dapat diperbarui. ${refreshError.message}`);
+      }
     } catch (err) {
       error(err.message);
     } finally {
-      setUploading(false);
+      setUploadingType(null);
     }
   };
 
@@ -127,13 +163,15 @@ export default function MitraVerificationPage() {
   return (
     <main className="verification-page">
       <header className="verification-heading">
-        <div><div className="eyebrow">VERIFIKASI MITRA</div><h1>Status pendaftaran</h1><p>Periksa kelengkapan profil dan dokumen usaha Anda.</p></div>
+        <div><div className="eyebrow">VERIFIKASI MITRA</div><h1>Status pendaftaran</h1><p>Jenis usaha: <strong>{MITRA_BUSINESS_TYPE_LABELS[verification.businessType] || "Belum ditentukan"}</strong>. Lengkapi dokumen pendaftaran dari ponsel Anda.</p></div>
         <StatusBadge status={verification.status} label={verificationStatusLabels[verification.status]} />
       </header>
       <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
       <section className={`verification-status-panel ${verification.status.toLowerCase()}`} aria-live="polite">
         <h2>{verification.status === "APPROVED" ? "Pendaftaran disetujui" : verification.status === "REJECTED" ? "Pendaftaran perlu diperbaiki" : "Pendaftaran sedang ditinjau"}</h2>
-        <p>{statusMessages[verification.status]}</p>
+        <p>{verification.status === "APPROVED" && completeDocumentCount < REQUIRED_VERIFICATION_DOCUMENTS.length
+          ? "Pendaftaran ini telah disetujui sebelum persyaratan dokumen wajib terbaru diterapkan. Dokumen lama tetap dapat diakses di bawah."
+          : statusMessages[verification.status]}</p>
         {verification.status === "APPROVED" && <Button onClick={continueToDashboard}>Buka Dashboard Mitra</Button>}
       </section>
 
@@ -145,30 +183,80 @@ export default function MitraVerificationPage() {
           <p className="verification-date">Terdaftar {formatDate(verification.submittedAt, true)}</p>
         </section>
 
-        <section className="panel verification-panel">
-          <div className="verification-section-heading"><div><h2>Dokumen pendaftaran</h2><p>Hingga 10 file · PDF, JPG, PNG, atau WEBP · Maks. 10 MB/file</p></div><strong>{verification.documents.length}/10</strong></div>
-          {verification.documents.length ? <ul className="verification-document-list">
-            {verification.documents.map((document) => <li key={document.id}>
-              <span className="verification-document-icon"><Icon name="file" size={18} /></span>
-              <span className="verification-document-copy"><strong>{documentTypeLabels[document.documentType] || document.documentType}</strong><small>{document.originalName} · {(document.size / 1024 / 1024).toFixed(2)} MB · {formatDate(document.createdAt)}</small></span>
-              <a className="button button-secondary button-small" href={document.url} target="_blank" rel="noreferrer">Buka</a>
-              {canEditDocuments && <Button variant="danger-outline" size="small" onClick={() => setDeleteTarget(document)} disabled={uploading || deleting}>Hapus</Button>}
-            </li>)}
-          </ul> : <p className="verification-empty-documents">Belum ada dokumen. Dokumen pendukung bersifat opsional sampai Admin meminta kelengkapan tertentu.</p>}
-          {canEditDocuments && <form className="verification-upload-form" onSubmit={upload}>
-            <label className="field-label">Jenis dokumen<select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>{Object.entries(documentTypeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-            <label className="field-label">Pilih file<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => setSelectedFile(event.target.files?.[0] || null)} disabled={uploading || verification.documents.length >= 10} /></label>
-            {selectedFile && <p className="selected-file-name">{selectedFile.name} · {(selectedFile.size / 1024 / 1024).toFixed(2)} MB</p>}
-            <Button type="submit" disabled={!selectedFile || uploading || verification.documents.length >= 10} loading={uploading} loadingLabel="Mengunggah dokumen...">Unggah Dokumen</Button>
-          </form>}
-        </section>
       </div>
+
+      <section className="panel verification-required-documents" aria-labelledby="required-documents-heading">
+        <div className="verification-section-heading">
+          <div><h2 id="required-documents-heading">Dokumen wajib pendaftaran</h2><p>Lima dokumen ini harus lengkap sebelum Admin dapat menyetujui pendaftaran.</p></div>
+          <strong>{completeDocumentCount}/{REQUIRED_VERIFICATION_DOCUMENTS.length}</strong>
+        </div>
+        <div className="required-document-progress">
+          <progress max={REQUIRED_VERIFICATION_DOCUMENTS.length} value={completeDocumentCount} aria-label={`${completeDocumentCount} dari ${REQUIRED_VERIFICATION_DOCUMENTS.length} dokumen wajib diunggah`} />
+          <strong>{completeDocumentCount}/{REQUIRED_VERIFICATION_DOCUMENTS.length} dokumen wajib lengkap</strong>
+          {verification.status !== "APPROVED" && <span>{missingDocuments.length ? `Masih perlu diunggah: ${missingDocuments.map(({ label }) => label).join(", ")}.` : "Semua dokumen wajib sudah tersedia dan berkas dapat ditinjau Admin."}</span>}
+        </div>
+        <div className="required-document-grid">
+          {REQUIRED_VERIFICATION_DOCUMENTS.map((required) => {
+            const document = documentsByType.get(required.type);
+            const selectedFile = selectedFiles[required.type];
+            const isUploading = uploadingType === required.type;
+            return <article className={`required-document-card ${document ? "uploaded" : "missing"}`} key={required.type}>
+              <div className="required-document-heading">
+                <div><h3>{required.label} <span aria-label="Wajib diunggah">*</span></h3><span className={`document-upload-status ${document ? "complete" : "incomplete"}`}>{document ? "Sudah diunggah" : "Belum diunggah"}</span></div>
+                <Icon name={document ? "check" : "file"} size={20} />
+              </div>
+              {document ? <div className="required-document-file">
+                <strong>{document.originalName}</strong>
+                <small>{(document.size / 1024 / 1024).toFixed(2)} MB · Diunggah {formatDate(document.createdAt)}</small>
+                <a href={document.url} target="_blank" rel="noreferrer">Pratinjau dokumen</a>
+              </div> : <p className="required-document-file missing-copy">Pilih file untuk melengkapi persyaratan ini.</p>}
+              <p className="required-document-format">PDF, JPG/JPEG, PNG, atau WEBP · Maks. 5 MB</p>
+              {canEditDocuments && <form className="required-document-form" onSubmit={(event) => { event.preventDefault(); uploadDocument(required.type); }}>
+                <input
+                  ref={(element) => { fileInputRefs.current[required.type] = element; }}
+                  className="visually-hidden-file-input"
+                  type="file"
+                  accept={VERIFICATION_DOCUMENT_ACCEPT}
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  disabled={uploading || deleting}
+                  onChange={(event) => selectFile(required.type, event)}
+                />
+                <div className="required-document-actions">
+                  <Button variant="secondary" type="button" onClick={() => fileInputRefs.current[required.type]?.click()} disabled={uploading || deleting}>
+                    {document ? "Ganti dokumen" : "Pilih file"}
+                  </Button>
+                  {selectedFile && <Button type="submit" loading={isUploading} loadingLabel="Mengunggah...">Unggah</Button>}
+                  {document && <Button variant="danger-outline" type="button" size="small" onClick={() => setDeleteTarget(document)} disabled={uploading || deleting}>Hapus</Button>}
+                </div>
+                {selectedFile && <small className="selected-file-name">Dipilih: {selectedFile.name} · {(selectedFile.size / 1024 / 1024).toFixed(2)} MB</small>}
+                {isUploading && <span className="document-uploading-message" role="status">Mengunggah {required.label.toLowerCase()}...</span>}
+              </form>}
+            </article>;
+          })}
+        </div>
+      </section>
+
+      {legacyDocuments.length > 0 && <section className="panel verification-legacy-documents">
+        <div className="verification-section-heading"><div><h2>Dokumen sebelumnya</h2><p>Dokumen lama tetap tersimpan dan tidak dihitung sebagai persyaratan wajib yang baru.</p></div></div>
+        <ul className="verification-document-list">
+          {legacyDocuments.map((document) => <li key={document.id}>
+            <span className="verification-document-icon"><Icon name="file" size={18} /></span>
+            <span className="verification-document-copy"><strong>{documentTypeLabels[document.documentType] || document.documentType}</strong><small>{document.originalName} · {(document.size / 1024 / 1024).toFixed(2)} MB · {formatDate(document.createdAt)}</small></span>
+            <a className="button button-secondary button-small" href={document.url} target="_blank" rel="noreferrer">Pratinjau</a>
+            {canEditDocuments && <Button variant="danger-outline" size="small" onClick={() => setDeleteTarget(document)} disabled={uploading || deleting}>Hapus</Button>}
+          </li>)}
+        </ul>
+      </section>}
 
       {verification.rejectionReason && <section className="panel verification-rejection">
         <h2>Keputusan Admin sebelumnya</h2>
         {verification.rejectionReason && <p className="rejection-reason">{verification.rejectionReason}</p>}
         {verification.missingRequirements?.length > 0 && <><h3>Informasi atau dokumen yang perlu diperbaiki</h3><ul>{verification.missingRequirements.map((item) => <li key={item}>{item}</li>)}</ul></>}
-        {verification.status === "REJECTED" && <div className="verification-rejection-actions"><Link className="button button-secondary" to="/profile">Perbaiki Pendaftaran</Link><Button onClick={resubmit} disabled={resubmitting || uploading} loading={resubmitting} loadingLabel="Mengajukan ulang...">Ajukan Ulang Verifikasi</Button></div>}
+        {verification.status === "REJECTED" && <>
+          <p className="verification-resubmit-hint">{missingDocuments.length ? `Lengkapi dokumen wajib berikut sebelum mengajukan ulang: ${missingDocuments.map(({ label }) => label).join(", ")}.` : "Semua dokumen wajib lengkap. Anda dapat mengajukan ulang untuk ditinjau Admin."}</p>
+          <div className="verification-rejection-actions"><Link className="button button-secondary" to="/profile">Perbaiki Profil</Link><Button onClick={resubmit} disabled={resubmitting || uploading || missingDocuments.length > 0} loading={resubmitting} loadingLabel="Mengajukan ulang...">Ajukan Ulang Verifikasi</Button></div>
+        </>}
       </section>}
 
       {verification.history.length > 0 && <section className="panel verification-history">
