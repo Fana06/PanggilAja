@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, formatCurrency, formatDate } from "../../services/api";
 import { Alert, bookingStatusFilters, Button, ConfirmDialog, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
 import PhotoPicker from "../../components/PhotoPicker";
 
 export default function MitraBookingsPage() {
   const [bookings, setBookings] = useState([]);
-  const [filter, setFilter] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedFilter = searchParams.get("status") || "";
+  const filter = bookingStatusFilters.some(({ status }) => status === requestedFilter) ? requestedFilter : "";
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [rejectingBooking, setRejectingBooking] = useState(null);
@@ -45,7 +48,7 @@ export default function MitraBookingsPage() {
   return <>
     <PageHeading eyebrow="PENGELOLAAN PESANAN" title="Pesanan masuk" description="Tanggapi pesanan customer dan perbarui progres pekerjaan secara bertahap." />
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
-    <div className="filter-tabs compact" aria-label="Filter status pesanan">{bookingStatusFilters.map(({ status, label }) => <button type="button" aria-pressed={filter === status} className={filter === status ? "active" : ""} key={status || "ALL"} onClick={() => setFilter(status)}>{label}</button>)}</div>
+    <div className="filter-tabs compact" aria-label="Filter status pesanan">{bookingStatusFilters.map(({ status, label }) => <button type="button" aria-pressed={filter === status} className={filter === status ? "active" : ""} key={status || "ALL"} onClick={() => setSearchParams(status ? { status } : {})}>{label}</button>)}</div>
     {loading ? <Loading /> : filtered.length === 0 ? <div className="panel"><div className="empty-state"><div className="empty-icon">▤</div><h3>Tidak ada pesanan</h3><p>Pesanan dari customer akan tampil pada halaman ini.</p></div></div> : <div className="booking-list">
       {filtered.map((booking) => <article className="panel booking-card" key={booking.id}>
         <div className="booking-main">
