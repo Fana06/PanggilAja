@@ -21,14 +21,22 @@ export default function AdminMitraPage() {
   const decide = async () => {
     if (!decisionDialog) return;
     const { mitra, decision, reason } = decisionDialog;
+    const missingRequirements = decisionDialog.missingRequirementsText
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean);
     if (decision === "REJECT" && reason.trim().length < 5) {
       error("Tuliskan alasan penolakan minimal 5 karakter.");
+      return;
+    }
+    if (decision === "REJECT" && missingRequirements.length === 0) {
+      error("Tambahkan minimal satu informasi atau dokumen yang perlu diperbaiki.");
       return;
     }
     clearFeedback();
     setBusyId(mitra.userId);
     try {
-      const result = await api(`/admin/mitras/${mitra.userId}/decision`, { method: "PATCH", body: { decision, reason } });
+      const result = await api(`/admin/mitras/${mitra.userId}/decision`, { method: "PATCH", body: { decision, reason, missingRequirements } });
       success(result.message);
       setDecisionDialog(null);
       await load();
@@ -48,8 +56,17 @@ export default function AdminMitraPage() {
         <h2>{mitra.businessName}</h2><p className="mitra-owner">Pemilik: {mitra.user?.name}</p>
         <div className="mitra-meta"><span>✉ {mitra.user?.email}</span><span>⌖ {mitra.city || "Lokasi belum diisi"}</span><span>☎ {mitra.phone || "Nomor belum diisi"}</span><span>▦ Daftar {formatDate(mitra.createdAt)}</span></div>
         {mitra.description && <p className="mitra-description">{mitra.description}</p>}
-        {mitra.verificationStatus === "REJECTED" && mitra.rejectionReason && <div className="rejection-reason">Alasan: {mitra.rejectionReason}</div>}
-        {mitra.verificationStatus === "PENDING" && <div className="card-actions"><Button onClick={() => setDecisionDialog({ mitra, decision: "APPROVE", reason: "" })} disabled={busyId === mitra.userId}>Terima Pendaftaran</Button><Button variant="danger-outline" onClick={() => setDecisionDialog({ mitra, decision: "REJECT", reason: "" })} disabled={busyId === mitra.userId}>Tolak Pendaftaran</Button></div>}
+        {mitra.rejectionReason && <div className="rejection-reason">Keputusan sebelumnya: {mitra.rejectionReason}{mitra.missingRequirements?.length > 0 && <ul>{mitra.missingRequirements.map((item) => <li key={item}>{item}</li>)}</ul>}</div>}
+        {mitra.documents?.length > 0 && <section className="verification-documents">
+          <h3>Dokumen terlampir ({mitra.documents.length})</h3>
+          <ul>{mitra.documents.map((document) => <li key={document.id}>
+            <span>{document.documentType} · {document.originalName} · {(document.size / 1024 / 1024).toFixed(2)} MB</span>
+            <a href={document.url} target="_blank" rel="noreferrer">Pratinjau</a>
+            <a href={`${document.url}?download=1`}>Unduh</a>
+          </li>)}</ul>
+        </section>}
+        {mitra.verificationStatus === "PENDING" && <div className="card-actions"><Button onClick={() => setDecisionDialog({ mitra, decision: "APPROVE", reason: "", missingRequirementsText: "" })} disabled={busyId === mitra.userId}>Terima Pendaftaran</Button><Button variant="danger-outline" onClick={() => setDecisionDialog({ mitra, decision: "REJECT", reason: "", missingRequirementsText: "" })} disabled={busyId === mitra.userId}>Tolak Pendaftaran</Button></div>}
+        {!mitra.documents?.length && <div className="inline-note">Belum ada dokumen terlampir. Admin dapat memeriksa informasi profil dan menentukan dokumen pendukung yang perlu diminta.</div>}
       </article>)}
     </div>}
     {decisionDialog && <ConfirmDialog
@@ -65,6 +82,7 @@ export default function AdminMitraPage() {
       onConfirm={decide}
     >
       {decisionDialog.decision === "REJECT" && <label className="field-label">Alasan penolakan<textarea rows={3} value={decisionDialog.reason} onChange={(event) => setDecisionDialog({ ...decisionDialog, reason: event.target.value })} placeholder="Jelaskan informasi yang perlu dilengkapi." required minLength={5} /></label>}
+      {decisionDialog.decision === "REJECT" && <label className="field-label">Informasi atau dokumen yang perlu diperbaiki <span className="field-optional">(satu item per baris)</span><textarea rows={4} value={decisionDialog.missingRequirementsText} onChange={(event) => setDecisionDialog({ ...decisionDialog, missingRequirementsText: event.target.value })} placeholder={"Satu persyaratan per baris, contoh:\nDokumen identitas belum jelas\nInformasi profil usaha belum lengkap"} required /></label>}
     </ConfirmDialog>}
   </>;
 }

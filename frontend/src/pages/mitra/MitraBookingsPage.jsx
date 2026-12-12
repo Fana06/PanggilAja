@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, formatCurrency, formatDate } from "../../services/api";
 import { Alert, bookingStatusFilters, Button, ConfirmDialog, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
+import PhotoPicker from "../../components/PhotoPicker";
 
 export default function MitraBookingsPage() {
   const [bookings, setBookings] = useState([]);
@@ -8,6 +9,7 @@ export default function MitraBookingsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [rejectingBooking, setRejectingBooking] = useState(null);
+  const [evidenceFiles, setEvidenceFiles] = useState({});
   const { feedback, success, error, clearFeedback } = useFeedback();
   const load = async () => { const result = await api("/bookings"); setBookings(result.bookings); };
   useEffect(() => { load().catch((err) => error(err.message)).finally(() => setLoading(false)); }, []);
@@ -18,6 +20,23 @@ export default function MitraBookingsPage() {
       const result = await api(`/bookings/${booking.id}/${action}`, { method: "PATCH", body: payload });
       success(result.message);
       if (payload.action === "REJECT") setRejectingBooking(null);
+      await load();
+    } catch (err) { error(err.message); }
+    finally { setBusyId(null); }
+  };
+  const uploadEvidence = async (booking) => {
+    const files = evidenceFiles[booking.id] || [];
+    if (!files.length) {
+      error("Pilih minimal satu foto bukti pekerjaan.");
+      return;
+    }
+    setBusyId(booking.id); clearFeedback();
+    const body = new FormData();
+    files.forEach((file) => body.append("files", file));
+    try {
+      const result = await api(`/bookings/${booking.id}/photos/completion`, { method: "POST", body });
+      setEvidenceFiles((current) => ({ ...current, [booking.id]: [] }));
+      success(result.message);
       await load();
     } catch (err) { error(err.message); }
     finally { setBusyId(null); }
@@ -33,9 +52,27 @@ export default function MitraBookingsPage() {
           <div className="booking-card-heading"><div><div className="service-category-text">{booking.service?.category?.name}</div><h2>{booking.service?.title}</h2></div><StatusBadge status={booking.status} /></div>
           <div className="booking-detail-grid"><div><small>Customer</small><strong>{booking.customer?.name}</strong><span>{booking.customer?.email}</span></div><div><small>Jadwal</small><strong>{formatDate(booking.scheduledAt, true)}</strong></div><div><small>Alamat layanan</small><strong>{booking.serviceAddress}</strong></div><div><small>Nilai pesanan</small><strong>{formatCurrency(booking.totalPrice)}</strong></div></div>
           {booking.notes && <div className="booking-note"><small>Catatan customer</small><p>{booking.notes}</p></div>}
+          {booking.photos?.some((photo) => photo.photoType === "COMPLETION") && <section className="booking-evidence">
+            <h3>Foto bukti pekerjaan</h3>
+            <div className="booking-evidence-grid">{booking.photos.filter((photo) => photo.photoType === "COMPLETION").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Bukti pekerjaan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
+          </section>}
           {booking.status === "PENDING" && <div className="booking-actions"><Button onClick={() => act(booking, "mitra-action", { action: "ACCEPT" })} loading={busyId === booking.id} loadingLabel="Memproses pesanan...">Terima Pesanan</Button><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setRejectingBooking(booking)}>Tolak Pesanan</Button></div>}
           {booking.status === "ACCEPTED" && <div className="booking-actions"><Button onClick={() => act(booking, "mitra-status", { status: "IN_PROGRESS" })} loading={busyId === booking.id} loadingLabel="Memulai pekerjaan...">Mulai Pekerjaan</Button></div>}
-          {booking.status === "IN_PROGRESS" && <div className="booking-actions"><Button onClick={() => act(booking, "mitra-status", { status: "AWAITING_CONFIRMATION" })} loading={busyId === booking.id} loadingLabel="Mengirim penyelesaian...">Ajukan Penyelesaian ke Customer</Button></div>}
+          {booking.status === "IN_PROGRESS" && <section className="completion-evidence-form">
+            <PhotoPicker
+              id={`completion-photos-${booking.id}`}
+              label="Foto bukti pekerjaan"
+              files={evidenceFiles[booking.id] || []}
+              onChange={(files) => setEvidenceFiles((current) => ({ ...current, [booking.id]: files }))}
+              onError={(message) => message ? error(message) : clearFeedback()}
+              maxFiles={Math.max(0, 5 - (booking.photos?.filter((photo) => photo.photoType === "COMPLETION").length || 0))}
+              disabled={busyId === booking.id}
+            />
+            <div className="booking-actions">
+              <Button variant="secondary" onClick={() => uploadEvidence(booking)} loading={busyId === booking.id} loadingLabel="Mengunggah foto...">Unggah Foto Bukti</Button>
+              <Button onClick={() => act(booking, "mitra-status", { status: "AWAITING_CONFIRMATION" })} disabled={busyId === booking.id || !(booking.photos || []).some((photo) => photo.photoType === "COMPLETION")} loading={busyId === booking.id} loadingLabel="Mengirim penyelesaian...">Ajukan Penyelesaian ke Customer</Button>
+            </div>
+          </section>}
           {booking.status === "AWAITING_CONFIRMATION" && <div className="inline-note"><span>◷</span> Menunggu customer mengonfirmasi pekerjaan selesai.</div>}
           {booking.status === "COMPLETED" && booking.review && <div className="review-preview"><strong>{"★".repeat(booking.review.rating)}{"☆".repeat(5 - booking.review.rating)}</strong><span>{booking.review.comment || "Customer memberikan rating."}</span></div>}
         </div>

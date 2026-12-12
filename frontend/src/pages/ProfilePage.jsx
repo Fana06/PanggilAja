@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Alert, Button, PageHeading, StatusBadge } from "../components/UI";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
@@ -33,7 +34,7 @@ function formValues(profile, fields) {
 }
 
 export default function ProfilePage() {
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [profile, setProfile] = useState(null);
   const [values, setValues] = useState({});
   const [initialValues, setInitialValues] = useState({});
@@ -98,6 +99,7 @@ export default function ProfilePage() {
         title="Profil"
         description="Kelola informasi akun dan data profil Anda."
       />
+      {user?.role === "MITRA" && (user.status !== "ACTIVE" || user.mitraProfile?.verificationStatus !== "APPROVED") && <div className="profile-verification-link"><Link className="button button-secondary" to="/mitra/verification">Lihat Status Verifikasi</Link></div>}
       {error && <Alert type="error">{error}<button className="inline-retry" type="button" onClick={loadProfile} disabled={loading}>Coba lagi</button></Alert>}
       {success && <Alert type="success">{success}</Alert>}
       {loading ? <div className="loading-state"><span className="spinner" />Memuat profil...</div> : profile && (

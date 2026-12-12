@@ -42,18 +42,17 @@ export default function DashboardLayout() {
   const [notificationError, setNotificationError] = useState("");
   const [busyNotificationId, setBusyNotificationId] = useState(null);
 
-  const isPendingMitra = user.role === "MITRA" && user.status === "PENDING";
-  const menuItems = isPendingMitra
-    ? [
-      { label: "Profil Saya", to: "/profile", icon: "user" },
-      { label: "Pusat Bantuan", to: "/help", icon: "help" }
-    ]
+  const isRestrictedMitra = user.role === "MITRA"
+    && (user.status !== "ACTIVE" || user.mitraProfile?.verificationStatus !== "APPROVED");
+  const menuItems = isRestrictedMitra
+    ? [{ label: "Profil Saya", to: "/profile", icon: "user" }]
     : [
       ...(menus[user.role] || []),
       { label: "Profil Saya", to: "/profile", icon: "user" },
       { label: "Pusat Bantuan", to: "/help", icon: "help" }
     ];
-  const currentLabel = menuItems.find((item) => item.to === location.pathname)?.label || roleLabels[user.role];
+  const currentLabel = location.pathname === "/mitra/verification" ? "Verifikasi Mitra"
+    : menuItems.find((item) => item.to === location.pathname)?.label || roleLabels[user.role];
 
   useEffect(() => {
     setMobileOpen(false);
@@ -75,13 +74,13 @@ export default function DashboardLayout() {
   };
 
   useEffect(() => {
-    if (isPendingMitra) {
+    if (isRestrictedMitra) {
       setNotifications([]);
       setUnread(0);
       return;
     }
     loadNotifications();
-  }, [location.pathname, isPendingMitra]);
+  }, [location.pathname, isRestrictedMitra]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -114,14 +113,14 @@ export default function DashboardLayout() {
     <div className="app-shell">
       {mobileOpen && <button className="mobile-backdrop" aria-label="Tutup menu" onClick={() => setMobileOpen(false)} />}
       <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
-        <Link className="brand-lockup" to={isPendingMitra ? "/profile" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
+        <Link className="brand-lockup" to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
           <BrandMark />
           <span><strong>panggil<span>aja</span></strong><small>LAYANAN LOKAL</small></span>
         </Link>
         <div className="workspace-label">WORKSPACE</div>
         <div className="role-switcher"><span className="role-dot" />{roleLabels[user.role]}</div>
         <nav className="side-nav" id="primary-navigation" aria-label="Navigasi utama">
-          <div className="nav-caption">{isPendingMitra ? "AKUN" : "MENU UTAMA"}</div>
+          <div className="nav-caption">{isRestrictedMitra ? "AKUN" : "MENU UTAMA"}</div>
           {menuItems.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
               <span className="nav-icon"><Icon name={item.icon} size={18} /></span><span>{item.label}</span>
@@ -157,12 +156,12 @@ export default function DashboardLayout() {
               <Icon name="menu" size={21} />
             </button>
             <div className="breadcrumb">
-              <Link to={isPendingMitra ? "/profile" : dashboardPaths[user.role] || "/"}>PanggilAja</Link><span>/</span><strong>{currentLabel}</strong>
+              <Link to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"}>PanggilAja</Link><span>/</span><strong>{currentLabel}</strong>
             </div>
           </div>
           <div className="topbar-actions">
             <div className="topbar-date">Platform layanan lokal</div>
-            {!isPendingMitra && <div className="notification-wrap">
+            {!isRestrictedMitra && <div className="notification-wrap">
               <button
                 className="icon-button notification-button"
                 onClick={() => setNotificationOpen((open) => !open)}

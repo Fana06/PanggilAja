@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, formatCurrency, formatDate } from "../../services/api";
 import { Alert, bookingStatusFilters, Button, ConfirmDialog, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
+import PhotoPicker from "../../components/PhotoPicker";
+
+const reviewTagsByRating = {
+  5: ["Pelayanan sangat ramah", "Tepat waktu", "Pekerjaan rapi", "Hasil memuaskan", "Profesional", "Harga sesuai", "Komunikasi sangat baik"],
+  4: ["Pelayanan baik", "Hasil pekerjaan bagus", "Respons cepat", "Tepat waktu", "Komunikasi baik", "Harga sesuai"],
+  3: ["Pelayanan cukup baik", "Hasil sesuai harapan", "Perlu lebih teliti", "Sedikit terlambat", "Komunikasi cukup baik", "Masih bisa ditingkatkan"],
+  2: ["Pelayanan kurang memuaskan", "Terlambat", "Hasil kurang rapi", "Komunikasi kurang", "Perlu banyak perbaikan"],
+  1: ["Tidak responsif", "Sangat terlambat", "Hasil tidak sesuai", "Pelayanan mengecewakan", "Tidak memenuhi kesepakatan"]
+};
 
 export default function CustomerBookingsPage() {
   const [bookings, setBookings] = useState([]);
@@ -9,7 +18,7 @@ export default function CustomerBookingsPage() {
   const [busyId, setBusyId] = useState(null);
   const [reviewing, setReviewing] = useState(null);
   const [actionToConfirm, setActionToConfirm] = useState(null);
-  const [reviewForm, setReviewForm] = useState({ rating: 5, comment: "" });
+  const [reviewForm, setReviewForm] = useState({ rating: 0, tags: [], comment: "", photos: [] });
   const { feedback, success, error, clearFeedback } = useFeedback();
   const load = async () => { const result = await api("/bookings"); setBookings(result.bookings); };
   useEffect(() => { load().catch((err) => error(err.message)).finally(() => setLoading(false)); }, []);
@@ -22,8 +31,13 @@ export default function CustomerBookingsPage() {
   const submitReview = async (event) => {
     event.preventDefault(); if (!reviewing) return; setBusyId(reviewing.id);
     try {
-      const result = await api(`/bookings/${reviewing.id}/review`, { method: "POST", body: reviewForm });
-      success(result.message); setReviewing(null); setReviewForm({ rating: 5, comment: "" }); await load();
+      const body = new FormData();
+      body.append("rating", String(reviewForm.rating));
+      body.append("tags", JSON.stringify(reviewForm.tags));
+      body.append("comment", reviewForm.comment);
+      reviewForm.photos.forEach((photo) => body.append("files", photo));
+      const result = await api(`/bookings/${reviewing.id}/review`, { method: "POST", body });
+      success(result.message); setReviewing(null); setReviewForm({ rating: 0, tags: [], comment: "", photos: [] }); await load();
     } catch (err) { error(err.message); }
     finally { setBusyId(null); }
   };
@@ -39,11 +53,15 @@ export default function CustomerBookingsPage() {
           <div className="booking-card-heading"><div><div className="service-category-text">{booking.service?.category?.name}</div><h2>{booking.service?.title}</h2></div><StatusBadge status={booking.status} /></div>
           <div className="booking-detail-grid"><div><small>Mitra</small><strong>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name}</strong><span>{booking.mitra?.email}</span></div><div><small>Jadwal</small><strong>{formatDate(booking.scheduledAt, true)}</strong></div><div><small>Alamat layanan</small><strong>{booking.serviceAddress}</strong></div><div><small>Nilai pesanan</small><strong>{formatCurrency(booking.totalPrice)}</strong></div></div>
           {booking.notes && <div className="booking-note"><small>Catatan</small><p>{booking.notes}</p></div>}
+          {["AWAITING_CONFIRMATION", "COMPLETED"].includes(booking.status) && booking.photos?.some((photo) => photo.photoType === "COMPLETION") && <section className="booking-evidence">
+            <h3>Bukti pekerjaan dari Mitra</h3>
+            <div className="booking-evidence-grid">{booking.photos.filter((photo) => photo.photoType === "COMPLETION").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Bukti pekerjaan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
+          </section>}
           {booking.status === "PENDING" && <div className="booking-actions"><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>}
           {booking.status === "ACCEPTED" && <div className="booking-actions"><span className="inline-note"><span>✓</span> Mitra menerima pesanan. Menunggu pekerjaan dimulai.</span><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>}
           {booking.status === "AWAITING_CONFIRMATION" && <div className="booking-actions"><Button disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "confirm" })}>Konfirmasi Selesai</Button></div>}
-          {booking.status === "COMPLETED" && !booking.review && <div className="booking-actions"><Button variant="secondary" onClick={() => { clearFeedback(); setReviewing(booking); setReviewForm({ rating: 5, comment: "" }); }}>Berikan Ulasan</Button></div>}
-          {booking.review && <div className="review-preview"><strong>{"★".repeat(booking.review.rating)}{"☆".repeat(5 - booking.review.rating)}</strong><span>{booking.review.comment || "Anda telah memberikan rating untuk layanan ini."}</span></div>}
+          {booking.status === "COMPLETED" && !booking.review && <div className="booking-actions"><Button variant="secondary" onClick={() => { clearFeedback(); setReviewing(booking); setReviewForm({ rating: 0, tags: [], comment: "", photos: [] }); }}>Berikan Ulasan</Button></div>}
+          {booking.review && <div className="review-preview-card"><div className="review-preview"><strong>{"★".repeat(booking.review.rating)}{"☆".repeat(5 - booking.review.rating)}</strong><span>{booking.review.comment || "Anda telah memberikan rating untuk layanan ini."}</span></div>{booking.review.tags?.length > 0 && <div className="review-tag-list">{booking.review.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}{booking.review.photos?.length > 0 && <div className="booking-evidence-grid">{booking.review.photos.map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Foto ulasan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>}</div>}
         </div>
         <div className="booking-date"><small>ID PESANAN</small><strong>#{booking.id.slice(0, 8).toUpperCase()}</strong><span>Dibuat {formatDate(booking.createdAt)}</span></div>
       </article>)}
@@ -63,7 +81,14 @@ export default function CustomerBookingsPage() {
     {reviewing && <div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="review-dialog-title">
       <div className="modal-header"><div><div className="eyebrow">PENILAIAN LAYANAN</div><h2 id="review-dialog-title">{reviewing.service?.title}</h2></div><button type="button" className="close-button" aria-label="Tutup formulir ulasan" onClick={() => setReviewing(null)} disabled={busyId === reviewing.id}>×</button></div>
       {feedback?.type === "error" && <Alert type="error">{feedback.message}</Alert>}
-      <form className="form-stack" onSubmit={submitReview}><label className="field-label">Rating<select value={reviewForm.rating} onChange={(e) => setReviewForm({ ...reviewForm, rating: Number(e.target.value) })}>{[5, 4, 3, 2, 1].map((rating) => <option key={rating} value={rating}>{rating} bintang</option>)}</select></label><label className="field-label">Komentar <span className="field-optional">(opsional)</span><textarea rows={4} value={reviewForm.comment} onChange={(e) => setReviewForm({ ...reviewForm, comment: e.target.value })} placeholder="Bagaimana pengalaman Anda menggunakan layanan ini?" /></label><div className="form-actions"><Button variant="secondary" onClick={() => setReviewing(null)} disabled={busyId === reviewing.id}>Batal</Button><Button type="submit" loading={busyId === reviewing.id} loadingLabel="Mengirim ulasan...">Kirim Ulasan</Button></div></form>
+      <form className="form-stack" onSubmit={submitReview}>
+        <fieldset className="rating-fieldset"><legend>Rating wajib dipilih</legend><div className="rating-stars" role="group" aria-label="Pilih rating bintang">{[1, 2, 3, 4, 5].map((rating) => <button type="button" key={rating} aria-label={`${rating} bintang`} aria-pressed={reviewForm.rating === rating} className={rating <= reviewForm.rating ? "selected" : ""} onClick={() => setReviewForm({ ...reviewForm, rating, tags: [] })}>★</button>)}</div><span className="rating-label">{reviewForm.rating ? `${reviewForm.rating} dari 5 bintang` : "Pilih 1 sampai 5 bintang"}</span></fieldset>
+        <fieldset className="review-tag-fieldset"><legend>Pilih hal yang menggambarkan pengalaman Anda <span className="field-optional">(opsional, dapat memilih beberapa)</span></legend><div className="review-tag-options">{(reviewTagsByRating[reviewForm.rating] || []).map((tag) => <button type="button" className={reviewForm.tags.includes(tag) ? "selected" : ""} aria-pressed={reviewForm.tags.includes(tag)} key={tag} onClick={() => setReviewForm({ ...reviewForm, tags: reviewForm.tags.includes(tag) ? reviewForm.tags.filter((item) => item !== tag) : [...reviewForm.tags, tag] })}>{tag}</button>)}</div></fieldset>
+        <label className="field-label">Komentar <span className="field-optional">(opsional)</span><textarea rows={4} value={reviewForm.comment} onChange={(e) => setReviewForm({ ...reviewForm, comment: e.target.value })} placeholder="Bagaimana pengalaman Anda menggunakan layanan ini?" /></label>
+        <PhotoPicker id="review-photos" label="Foto pengalaman (opsional)" files={reviewForm.photos} onChange={(photos) => setReviewForm({ ...reviewForm, photos })} onError={(message) => message ? error(message) : clearFeedback()} disabled={busyId === reviewing.id} />
+        <div className="review-submit-preview"><strong>Pratinjau ulasan</strong><span>{reviewForm.rating ? `${"★".repeat(reviewForm.rating)}${"☆".repeat(5 - reviewForm.rating)}` : "Pilih rating bintang"}</span>{reviewForm.tags.length > 0 && <div className="review-tag-list">{reviewForm.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}<p>{reviewForm.comment || "Komentar tidak ditambahkan."}</p><small>{reviewForm.photos.length} foto dipilih</small></div>
+        <div className="form-actions"><Button variant="secondary" onClick={() => setReviewing(null)} disabled={busyId === reviewing.id}>Batal</Button><Button type="submit" loading={busyId === reviewing.id} loadingLabel="Mengirim ulasan..." disabled={reviewForm.rating < 1}>Kirim Ulasan</Button></div>
+      </form>
     </section></div>}
   </>;
 }

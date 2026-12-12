@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
 import { BrandMark } from "../components/Icons";
+import PasswordField from "../components/PasswordField";
 
 const demoAccounts = [
   { role: "Admin", email: "admin@panggilaja.local", password: "AdminPanggilAja!2026" },
@@ -10,14 +11,13 @@ const demoAccounts = [
   { role: "Customer", email: "customer@panggilaja.local", password: "CustomerPanggilAja!2026" }
 ];
 
-const destination = (user) => user.role === "ADMIN" ? "/admin" : user.role === "MITRA" && user.status === "PENDING" ? "/pending" : user.role === "MITRA" ? "/mitra" : "/customer";
+const destination = (user) => user.role === "ADMIN" ? "/admin" : user.role === "MITRA" && (user.status !== "ACTIVE" || user.mitraProfile?.verificationStatus !== "APPROVED") ? "/mitra/verification" : user.role === "MITRA" ? "/mitra" : "/customer";
 
 export default function LoginPage() {
   const { login, user, notice, clearNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: "", password: "" });
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -54,10 +54,7 @@ export default function LoginPage() {
               <input type="email" autoComplete="username" placeholder="nama@email.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
             </label>
             <label className="field-label">Password
-              <div className="password-field">
-                <input type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Masukkan password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
-                <button type="button" className="show-password" onClick={() => setShowPassword(!showPassword)}>{showPassword ? "Sembunyikan" : "Lihat"}</button>
-              </div>
+              <PasswordField autoComplete="current-password" placeholder="Masukkan password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={1} />
             </label>
             <div className="form-between"><span className="muted-link">Sesi dilindungi dan berakhir otomatis setelah 8 jam.</span><span className="muted-link" title="Hubungi administrator untuk bantuan akun">Butuh bantuan?</span></div>
             <button className="button button-primary button-full" type="submit" disabled={submitting}>{submitting ? "Memeriksa akun..." : "Masuk ke PanggilAja"}<span>→</span></button>

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "test": "node --test",
     "db:generate": "prisma generate --config prisma.config.ts",
     "db:push": "prisma db push --config prisma.config.ts",
     "db:migrate": "prisma migrate dev --config prisma.config.ts",
@@ -23,6 +24,7 @@
     "express-rate-limit": "8.7.6",
     "express-session": "1.19.0",
     "helmet": "8.1.0",
+    "multer": "2.5.0",
     "pg": "8.16.3",
     "zod": "4.6.7"
   },

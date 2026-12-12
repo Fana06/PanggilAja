@@ -11,6 +11,7 @@ Prototype marketplace layanan berbasis web dengan tiga role: **Admin, Mitra, dan
 - Authentication: server-side session di PostgreSQL (`express-session` + `connect-pg-simple`)
 - Password hashing: Argon2id
 - Security: HttpOnly cookie, CSRF synchronizer token, Helmet, rate limiting, Zod validation, dan RBAC
+- Upload: file privat ber-ID acak, validasi MIME/ekstensi/signature, dan akses melalui endpoint terautentikasi
 
 ## Prasyarat
 
@@ -40,6 +41,7 @@ Prototype marketplace layanan berbasis web dengan tiga role: **Admin, Mitra, dan
    ```powershell
    npm run db:setup
    ```
+   Untuk revisi schema setelah migration awal, gunakan `npm run db:deploy` di server; jangan menjalankan `db:push` di production.
 6. Jalankan frontend dan backend bersamaan:
    ```powershell
    npm run dev
@@ -105,12 +107,13 @@ npm run db:deploy        # Apply committed migrations
 ```text
 panggilaja-prototype/
 ├── backend/
-│   ├── prisma/              # Schema dan seed PostgreSQL
+│   ├── prisma/              # Schema, migration, dan seed PostgreSQL
 │   ├── src/
 │   │   ├── middleware/      # Session auth, RBAC, CSRF, error handling
 │   │   ├── routes/          # Auth, service, booking, dashboard, admin
 │   │   ├── config/
 │   │   └── server.js
+│   ├── uploads/             # File privat (diabaikan Git; atur volume persisten)
 │   ├── .env.example
 │   └── prisma.config.ts
 ├── frontend/
@@ -134,6 +137,8 @@ panggilaja-prototype/
 - Role diambil dari database dan diperiksa di backend. Frontend hanya mengatur tampilan/navigasi.
 - Akun Admin tidak bisa dibuat melalui endpoint registrasi publik.
 - Mitra baru berstatus `PENDING` dan hanya dapat menggunakan fitur mitra setelah disetujui Admin.
+- Mitra `PENDING` dan `REJECTED` dapat masuk hanya untuk memperbaiki profil, mengelola dokumen, dan membuka status verifikasi. Status `SUSPENDED` diblokir.
+- Dokumen verifikasi serta foto pesanan tidak disajikan dari direktori publik. Simpan `UPLOAD_DIR` pada disk/volume persisten dan backup secara terpisah dari database.
 - Pembayaran online, email verification, reset password email, chat real-time, peta, dan deployment production belum diintegrasikan. Untuk prototype, pembayaran belum diproses dan pemesanan dicatat sebagai alur operasional.
 - Sebelum production: set `NODE_ENV=production`, gunakan HTTPS, set `TRUST_PROXY=1` bila berada di belakang reverse proxy, ganti `SESSION_SECRET`, ubah akun demo, aktifkan backup database, konfigurasi email, dan lakukan security testing.
 

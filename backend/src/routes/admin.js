@@ -27,39 +27,87 @@ router.get("/mitras", asyncHandler(async (req, res) => {
     : undefined;
   const mitras = await prisma.mitraProfile.findMany({
     where: status ? { verificationStatus: status } : {},
-    include: { user: { select: { id: true, name: true, email: true, status: true, createdAt: true } } },
+    include: {
+      user: { select: { id: true, name: true, email: true, status: true, createdAt: true } },
+      documents: { select: { id: true, documentType: true, originalName: true, mimeType: true, size: true, createdAt: true } },
+      verificationEvents: {
+        select: { status: true, rejectionReason: true, missingRequirements: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 10
+      }
+    },
     orderBy: { createdAt: "desc" }
   });
-  res.json({ mitras });
+  res.json({
+    mitras: mitras.map((mitra) => ({
+      ...mitra,
+      documents: mitra.documents.map((document) => ({
+        ...document,
+        url: `/api/v1/mitra/verification/documents/${document.id}/file`
+      }))
+    }))
+  });
 }));
 
 router.patch("/mitras/:userId/decision", asyncHandler(async (req, res) => {
-  const input = z.object({ decision: z.enum(["APPROVE", "REJECT"]), reason: z.string().trim().max(500).optional() })
+  if (!z.uuid().safeParse(req.params.userId).success) return res.status(404).json({ message: "Data mitra tidak ditemukan." });
+  const input = z.object({
+    decision: z.enum(["APPROVE", "REJECT"]),
+    reason: z.string().trim().max(500).optional(),
+    missingRequirements: z.array(z.string().trim().min(2).max(200)).max(10).default([])
+  })
     .superRefine((data, context) => {
       if (data.decision === "REJECT" && (data.reason || "").length < 5) {
         context.addIssue({ code: "custom", path: ["reason"], message: "Alasan penolakan minimal 5 karakter." });
+      }
+      if (data.decision === "REJECT" && data.missingRequirements.length === 0) {
+        context.addIssue({ code: "custom", path: ["missingRequirements"], message: "Tambahkan minimal satu informasi atau dokumen yang perlu diperbaiki." });
       }
     })
     .parse(req.body);
   const profile = await prisma.mitraProfile.findUnique({ where: { userId: req.params.userId }, include: { user: true } });
   if (!profile) return res.status(404).json({ message: "Data mitra tidak ditemukan." });
   if (profile.user.status === "SUSPENDED") return res.status(409).json({ message: "Akun mitra sedang ditangguhkan." });
+  if (profile.verificationStatus !== "PENDING" || profile.user.status !== "PENDING") {
+    return res.status(409).json({ message: "Keputusan hanya dapat diberikan pada pendaftaran yang sedang menunggu verifikasi." });
+  }
 
   const approved = input.decision === "APPROVE";
   const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "mitra_profiles" WHERE "id" = ${profile.id}::uuid FOR UPDATE`;
+    const currentProfile = await tx.mitraProfile.findUnique({ where: { id: profile.id }, include: { user: true } });
+    if (!currentProfile || currentProfile.verificationStatus !== "PENDING" || currentProfile.user.status !== "PENDING") {
+      const error = new Error("Keputusan hanya dapat diberikan pada pendaftaran yang sedang menunggu verifikasi.");
+      error.status = 409;
+      throw error;
+    }
     const updatedProfile = await tx.mitraProfile.update({
-      where: { userId: profile.userId },
-      data: { verificationStatus: approved ? "APPROVED" : "REJECTED", rejectionReason: approved ? null : input.reason || "Tidak memenuhi persyaratan verifikasi." }
+      where: { userId: currentProfile.userId },
+      data: {
+        verificationStatus: approved ? "APPROVED" : "REJECTED",
+        rejectionReason: approved ? null : input.reason,
+        missingRequirements: approved ? [] : input.missingRequirements
+      }
     });
     const updatedUser = await tx.user.update({
-      where: { id: profile.userId },
+      where: { id: currentProfile.userId },
       data: { status: approved ? "ACTIVE" : "REJECTED" }
+    });
+    await tx.mitraVerificationEvent.create({
+      data: {
+        mitraProfileId: currentProfile.id,
+        status: approved ? "APPROVED" : "REJECTED",
+        rejectionReason: approved ? null : input.reason,
+        missingRequirements: approved ? [] : input.missingRequirements
+      }
     });
     await tx.notification.create({
       data: {
-        userId: profile.userId,
+        userId: currentProfile.userId,
         title: approved ? "Mitra disetujui" : "Pendaftaran mitra ditolak",
-        message: approved ? "Pendaftaran mitra Anda telah disetujui. Fitur mitra sekarang dapat digunakan." : `Pendaftaran mitra belum dapat disetujui. ${input.reason || "Silakan hubungi administrator."}`
+        message: approved
+          ? "Pendaftaran mitra Anda telah disetujui. Fitur mitra sekarang dapat digunakan."
+          : `Pendaftaran mitra belum dapat disetujui. ${input.reason}${input.missingRequirements.length ? ` Perbaiki: ${input.missingRequirements.join("; ")}.` : ""}`
       }
     });
     return { ...updatedProfile, user: updatedUser };
@@ -109,12 +157,23 @@ router.get("/bookings", asyncHandler(async (req, res) => {
       service: { include: { category: true } },
       customer: { select: { id: true, name: true, email: true } },
       mitra: { select: { id: true, name: true, email: true, mitraProfile: true } },
-      review: true
+      review: { include: { photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } } } },
+      photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } }
     },
     orderBy: { createdAt: "desc" },
     take: 200
   });
-  res.json({ bookings: bookings.map((booking) => ({ ...booking, totalPrice: toNumber(booking.totalPrice) })) });
+  res.json({
+    bookings: bookings.map((booking) => ({
+      ...booking,
+      totalPrice: toNumber(booking.totalPrice),
+      photos: booking.photos.map((photo) => ({ ...photo, url: `/api/v1/bookings/${booking.id}/photos/${photo.id}` })),
+      review: booking.review ? {
+        ...booking.review,
+        photos: booking.review.photos.map((photo) => ({ ...photo, url: `/api/v1/bookings/${booking.id}/photos/${photo.id}` }))
+      } : null
+    }))
+  });
 }));
 
 export default router;

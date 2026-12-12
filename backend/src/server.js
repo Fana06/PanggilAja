@@ -12,6 +12,7 @@ import adminRoutes from "./routes/admin.js";
 import dashboardRoutes from "./routes/dashboard.js";
 import notificationRoutes from "./routes/notifications.js";
 import profileRoutes from "./routes/profile.js";
+import verificationRoutes from "./routes/verification.js";
 import { csrfProtection } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 import { prisma } from "./config/prisma.js";
@@ -81,6 +82,7 @@ app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/dashboard", dashboardRoutes);
 app.use("/api/v1/notifications", notificationRoutes);
 app.use("/api/v1/profile", profileRoutes);
+app.use("/api/v1/mitra/verification", verificationRoutes);
 app.use(notFound);
 app.use(errorHandler);
 

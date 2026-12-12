@@ -15,5 +15,16 @@ export function errorHandler(error, req, res, next) {
   if (error?.name === "ZodError") {
     return res.status(400).json({ message: "Data tidak valid.", issues: error.issues });
   }
+  if (error?.name === "MulterError") {
+    const message = error.code === "LIMIT_FILE_SIZE"
+      ? "Ukuran file melebihi batas yang diizinkan."
+      : error.code === "LIMIT_FILE_COUNT"
+        ? "Jumlah file melebihi batas yang diizinkan."
+        : "Unggahan file tidak valid.";
+    return res.status(400).json({ message });
+  }
+  if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+    return res.status(error.status).json({ message: error.message });
+  }
   return res.status(500).json({ message: "Terjadi kesalahan pada server." });
 }

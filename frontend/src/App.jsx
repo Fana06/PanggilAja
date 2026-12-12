@@ -4,7 +4,7 @@ import DashboardLayout from "./layouts/DashboardLayout";
 import { ProtectedRoute, RootRedirect } from "./components/ProtectedRoute";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
-import PendingPage from "./pages/PendingPage";
+import MitraVerificationPage from "./pages/mitra/MitraVerificationPage";
 import AdminOverview from "./pages/admin/AdminOverview";
 import AdminMitraPage from "./pages/admin/AdminMitraPage";
 import AdminUsersPage from "./pages/admin/AdminUsersPage";
@@ -25,12 +25,17 @@ function AppRoutes() {
       <Route path="/" element={<RootRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
-      <Route element={<ProtectedRoute roles={["MITRA"]} allowPending pendingOnly />}>
-        <Route path="/pending" element={<PendingPage />} />
+      <Route element={<ProtectedRoute roles={["MITRA"]} allowPending verificationOnly />}>
+        <Route path="/mitra/verification" element={<MitraVerificationPage />} />
+        <Route path="/pending" element={<Navigate to="/mitra/verification" replace />} />
       </Route>
       <Route element={<ProtectedRoute roles={["ADMIN", "MITRA", "CUSTOMER"]} allowPending />}>
         <Route element={<DashboardLayout />}>
           <Route path="/profile" element={<ProfilePage />} />
+        </Route>
+      </Route>
+      <Route element={<ProtectedRoute roles={["ADMIN", "MITRA", "CUSTOMER"]} />}>
+        <Route element={<DashboardLayout />}>
           <Route path="/help" element={<HelpPage />} />
         </Route>
       </Route>

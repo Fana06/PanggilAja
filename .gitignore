@@ -8,6 +8,7 @@ node_modules/
 !**/.env.example
 frontend/dist/
 backend/src/generated/
+backend/uploads/
 coverage/
 .DS_Store
 npm-debug.log*

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "../config/prisma.js";
 import { authenticate } from "../middleware/auth.js";
 import { asyncHandler, publicUser } from "../utils/http.js";
+import { canAuthenticateUser } from "../utils/accountAccess.js";
 
 const router = Router();
 const passwordSchema = z.string().min(8, "Password minimal 8 karakter.").max(128);
@@ -17,6 +18,7 @@ const registerSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.email().transform((value) => value.toLowerCase()),
   password: passwordSchema,
+  passwordConfirm: z.string().max(128).optional(),
   role: z.enum(["CUSTOMER", "MITRA"]),
   businessName: z.string().trim().min(2).max(100).optional(),
   phone: optionalPhone,
@@ -24,6 +26,9 @@ const registerSchema = z.object({
 }).superRefine((data, context) => {
   if (data.role === "MITRA" && !data.businessName) {
     context.addIssue({ code: "custom", path: ["businessName"], message: "Nama usaha wajib diisi untuk pendaftaran mitra." });
+  }
+  if (data.passwordConfirm !== undefined && data.password !== data.passwordConfirm) {
+    context.addIssue({ code: "custom", path: ["passwordConfirm"], message: "Konfirmasi password tidak cocok." });
   }
 });
 
@@ -74,7 +79,7 @@ router.post("/register", asyncHandler(async (req, res) => {
     if (input.role === "CUSTOMER") {
       await tx.customerProfile.create({ data: { userId: created.id, phone: input.phone, city: input.city } });
     } else {
-      await tx.mitraProfile.create({
+      const mitraProfile = await tx.mitraProfile.create({
         data: {
           userId: created.id,
           businessName: input.businessName,
@@ -83,6 +88,19 @@ router.post("/register", asyncHandler(async (req, res) => {
           verificationStatus: "PENDING"
         }
       });
+      await tx.mitraVerificationEvent.create({
+        data: { mitraProfileId: mitraProfile.id, status: "PENDING" }
+      });
+      const admins = await tx.user.findMany({ where: { role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
+      if (admins.length) {
+        await tx.notification.createMany({
+          data: admins.map((admin) => ({
+            userId: admin.id,
+            title: "Pendaftaran mitra baru",
+            message: `${created.name} mendaftarkan usaha ${input.businessName} untuk diverifikasi.`
+          }))
+        });
+      }
     }
     return created;
   });
@@ -109,8 +127,8 @@ router.post("/login", asyncHandler(async (req, res) => {
   if (!user || !validPassword) {
     return res.status(401).json({ message: "Email atau password tidak sesuai." });
   }
-  if (user.status === "SUSPENDED" || user.status === "REJECTED") {
-    return res.status(403).json({ message: "Akun tidak dapat digunakan. Hubungi administrator." });
+  if (!canAuthenticateUser(user)) {
+    return res.status(403).json({ message: "Akun tidak dapat digunakan atau status verifikasi tidak konsisten. Hubungi administrator." });
   }
 
   await regenerateSession(req);
