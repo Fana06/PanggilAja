@@ -7,6 +7,7 @@ import { Icon } from "../../components/Icons";
 
 export default function CustomerServicesPage() {
   const [services, setServices] = useState([]);
+  const [addons, setAddons] = useState([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get("q")?.trim() || "";
   const [searchValue, setSearchValue] = useState("");
@@ -23,6 +24,7 @@ export default function CustomerServicesPage() {
     if (q) params.set("q", q);
     const serviceResult = await api(`/services?${params.toString()}`, { signal });
     setServices(serviceResult.services);
+    setAddons(serviceResult.addons || []);
   };
   const reload = async (signal) => {
     setLoading(true);
@@ -88,6 +90,6 @@ export default function CustomerServicesPage() {
         <div className="form-actions"><Button variant="secondary" onClick={() => setDetailService(null)}>Tutup</Button><Button onClick={() => { setSelectedService(detailService); setDetailService(null); }}>Pesan Sekarang</Button></div>
       </section>
     </div>}
-    {selectedService && <BookingDialog service={selectedService} onClose={() => setSelectedService(null)} onCreated={booked} />}
+    {selectedService && <BookingDialog service={selectedService} addons={addons} onClose={() => setSelectedService(null)} onCreated={booked} />}
   </>;
 }

@@ -28,6 +28,9 @@ export default function CustomerBookingsPage() {
   const [reviewing, setReviewing] = useState(null);
   const [actionToConfirm, setActionToConfirm] = useState(null);
   const [reviewForm, setReviewForm] = useState({ rating: 0, tags: [], comment: "", photos: [] });
+  const [paymentFile, setPaymentFile] = useState({});
+  const [claiming, setClaiming] = useState(null);
+  const [claimForm, setClaimForm] = useState({ type: "KEBERSIHAN", description: "" });
   const { feedback, success, error, clearFeedback } = useFeedback();
   const load = async () => {
     try {
@@ -51,6 +54,32 @@ export default function CustomerBookingsPage() {
     setBusyId(booking.id); clearFeedback();
     try { const result = await api(`/bookings/${booking.id}/${endpoint}`, { method: "PATCH", body }); success(result.message); setActionToConfirm(null); await load(); }
     catch (err) { error(err.message); }
+    finally { setBusyId(null); }
+  };
+  const uploadPaymentProof = async (booking) => {
+    const file = paymentFile[booking.id];
+    if (!file) { error("Pilih satu bukti pembayaran."); return; }
+    setBusyId(booking.id); clearFeedback();
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const result = await api(`/bookings/${booking.id}/payment-proof`, { method: "POST", body });
+      success(result.message);
+      setPaymentFile((current) => ({ ...current, [booking.id]: null }));
+      await load();
+    } catch (err) { error(err.message); }
+    finally { setBusyId(null); }
+  };
+  const submitClaim = async (event) => {
+    event.preventDefault();
+    if (!claiming) return;
+    setBusyId(claiming.id); clearFeedback();
+    try {
+      const result = await api(`/bookings/${claiming.id}/claim`, { method: "POST", body: claimForm });
+      success(result.message);
+      setClaiming(null);
+      setClaimForm({ type: "KEBERSIHAN", description: "" });
+    } catch (err) { error(err.message); }
     finally { setBusyId(null); }
   };
   const submitReview = async (event) => {
@@ -83,10 +112,14 @@ export default function CustomerBookingsPage() {
             <h3>Bukti pekerjaan dari Mitra</h3>
             <div className="booking-evidence-grid">{booking.photos.filter((photo) => photo.photoType === "COMPLETION").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Bukti pekerjaan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
           </section>}
-          {booking.status === "PENDING" && <div className="booking-actions"><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>}
+          {booking.status === "PENDING" && <section className="completion-evidence-form">
+            <div className="inline-note"><span>ⓘ</span>{booking.payment?.status === "VERIFIED" ? "Pembayaran sudah diverifikasi Admin." : booking.payment?.status === "REJECTED" ? "Bukti pembayaran ditolak. Unggah bukti baru." : booking.payment ? "Bukti pembayaran menunggu verifikasi Admin." : "Unggah bukti pembayaran QRIS atau transfer untuk diproses Admin."}</div>
+            {(!booking.payment || booking.payment.status !== "VERIFIED") && <><label className="field-label">Bukti pembayaran<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={(event) => setPaymentFile((current) => ({ ...current, [booking.id]: event.target.files?.[0] || null }))} /></label><div className="booking-actions"><Button variant="secondary" onClick={() => uploadPaymentProof(booking)} loading={busyId === booking.id} loadingLabel="Mengunggah bukti...">Unggah Bukti Pembayaran</Button></div></>}
+            <div className="booking-actions"><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>
+          </section>}
           {booking.status === "ACCEPTED" && <div className="booking-actions"><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>}
           {booking.status === "AWAITING_CONFIRMATION" && <div className="booking-actions"><Button disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "confirm" })}>Konfirmasi Selesai</Button></div>}
-          {booking.status === "COMPLETED" && !booking.review && <div className="booking-actions"><Button variant="secondary" onClick={() => { clearFeedback(); setReviewing(booking); setReviewForm({ rating: 0, tags: [], comment: "", photos: [] }); }}>Berikan Ulasan</Button></div>}
+          {booking.status === "COMPLETED" && !booking.review && <div className="booking-actions"><Button variant="secondary" onClick={() => { clearFeedback(); setReviewing(booking); setReviewForm({ rating: 0, tags: [], comment: "", photos: [] }); }}>Berikan Ulasan</Button><Button variant="danger-outline" onClick={() => { clearFeedback(); setClaiming(booking); setClaimForm({ type: "KEBERSIHAN", description: "" }); }}>Ajukan Klaim</Button></div>}
           {booking.review && <div className="review-preview-card"><div className="review-preview"><strong>{"★".repeat(booking.review.rating)}{"☆".repeat(5 - booking.review.rating)}</strong><span>{booking.review.comment || "Anda telah memberikan rating untuk layanan ini."}</span></div>{booking.review.tags?.length > 0 && <div className="review-tag-list">{booking.review.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}{booking.review.photos?.length > 0 && <div className="booking-evidence-grid">{booking.review.photos.map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Foto ulasan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>}</div>}
         </div>
         <div className="booking-date"><small>ID PESANAN</small><strong>#{booking.id.slice(0, 8).toUpperCase()}</strong><span>Dibuat {formatDate(booking.createdAt)}</span></div>
@@ -104,6 +137,16 @@ export default function CustomerBookingsPage() {
       onCancel={() => { setActionToConfirm(null); clearFeedback(); }}
       onConfirm={() => act(actionToConfirm.booking, actionToConfirm.endpoint)}
     />}
+    {claiming && <div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="claim-dialog-title">
+      <div className="modal-header"><div><div className="eyebrow">KLAIM JAMINAN</div><h2 id="claim-dialog-title">Ajukan klaim pesanan</h2></div><button type="button" className="close-button" aria-label="Tutup formulir klaim" onClick={() => setClaiming(null)} disabled={busyId === claiming.id}>×</button></div>
+      {feedback?.type === "error" && <Alert type="error">{feedback.message}</Alert>}
+      <form className="form-stack" onSubmit={submitClaim}>
+        <label className="field-label">Jenis klaim<select value={claimForm.type} onChange={(event) => setClaimForm({ ...claimForm, type: event.target.value })}><option value="KEBERSIHAN">Kebersihan</option><option value="KERUSAKAN">Kerusakan</option><option value="KEHILANGAN">Kehilangan</option></select></label>
+        <label className="field-label">Penjelasan<textarea rows={4} value={claimForm.description} onChange={(event) => setClaimForm({ ...claimForm, description: event.target.value })} placeholder="Jelaskan permasalahan dengan jelas." required minLength={10} /></label>
+        <div className="inline-note"><span>ⓘ</span>Klaim kebersihan maksimal 1 jam setelah selesai. Klaim kerusakan atau kehilangan maksimal 24 jam.</div>
+        <div className="form-actions"><Button variant="secondary" onClick={() => setClaiming(null)} disabled={busyId === claiming.id}>Batal</Button><Button type="submit" loading={busyId === claiming.id} loadingLabel="Mengirim klaim...">Ajukan Klaim</Button></div>
+      </form>
+    </section></div>}
     {reviewing && <div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="review-dialog-title">
       <div className="modal-header"><div><div className="eyebrow">PENILAIAN LAYANAN</div><h2 id="review-dialog-title">{reviewing.service?.title}</h2></div><button type="button" className="close-button" aria-label="Tutup formulir ulasan" onClick={() => setReviewing(null)} disabled={busyId === reviewing.id}>×</button></div>
       {feedback?.type === "error" && <Alert type="error">{feedback.message}</Alert>}

@@ -9,8 +9,9 @@ import AdminOverview from "./pages/admin/AdminOverview";
 import AdminMitraPage from "./pages/admin/AdminMitraPage";
 import AdminUsersPage from "./pages/admin/AdminUsersPage";
 import AdminBookingsPage from "./pages/admin/AdminBookingsPage";
+import AdminServicesPage from "./pages/admin/AdminServicesPage";
+import AdminOperationsPage from "./pages/admin/AdminOperationsPage";
 import MitraOverview from "./pages/mitra/MitraOverview";
-import MitraServicesPage from "./pages/mitra/MitraServicesPage";
 import MitraBookingsPage from "./pages/mitra/MitraBookingsPage";
 import CustomerOverview from "./pages/customer/CustomerOverview";
 import CustomerServicesPage from "./pages/customer/CustomerServicesPage";
@@ -45,12 +46,14 @@ function AppRoutes() {
           <Route path="/admin/mitras" element={<AdminMitraPage />} />
           <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/bookings" element={<AdminBookingsPage />} />
+          <Route path="/admin/services" element={<AdminServicesPage />} />
+          <Route path="/admin/operations" element={<AdminOperationsPage />} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute roles={["MITRA"]} />}>
         <Route element={<DashboardLayout />}>
           <Route path="/mitra" element={<MitraOverview />} />
-          <Route path="/mitra/services" element={<MitraServicesPage />} />
+          <Route path="/mitra/services" element={<Navigate to="/mitra" replace />} />
           <Route path="/mitra/bookings" element={<MitraBookingsPage />} />
         </Route>
       </Route>

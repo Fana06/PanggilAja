@@ -10,7 +10,9 @@ export default function MitraOverview() {
   const [stats, setStats] = useState(null);
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
-  const { feedback, error, clearFeedback } = useFeedback();
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawing, setWithdrawing] = useState(false);
+  const { feedback, success, error, clearFeedback } = useFeedback();
   useEffect(() => {
     Promise.all([api("/dashboard/summary"), api("/bookings")])
       .then(([summary, result]) => { setStats(summary.summary); setBookings(result.bookings); })
@@ -27,9 +29,23 @@ export default function MitraOverview() {
     IN_PROGRESS: "Unggah bukti pekerjaan",
     AWAITING_CONFIRMATION: "Lihat status konfirmasi"
   };
+  const submitWithdrawal = async (event) => {
+    event.preventDefault();
+    const amount = Number(withdrawAmount);
+    if (!amount || amount <= 0) { error("Masukkan jumlah pencairan yang valid."); return; }
+    setWithdrawing(true); clearFeedback();
+    try {
+      const result = await api("/dashboard/wallet/withdraw", { method: "POST", body: { amount } });
+      success(result.message);
+      setWithdrawAmount("");
+      const summary = await api("/dashboard/summary");
+      setStats(summary.summary);
+    } catch (err) { error(err.message); }
+    finally { setWithdrawing(false); }
+  };
   if (loading) return <Loading />;
   return <>
-    <PageHeading eyebrow="MITRA WORKSPACE" title={`Halo, ${user?.name || "Mitra"}.`} description="Pantau pesanan kebersihan, jadwal kerja, dan layanan Anda." />
+    <PageHeading eyebrow="MITRA WORKSPACE" title={`Halo, ${user?.name || "Mitra"}.`} description="Pantau tawaran, jadwal kerja, dan status pesanan Anda." />
     <Alert type="error" onClose={clearFeedback}>{feedback?.message}</Alert>
     <section className="panel mitra-dashboard-bookings" aria-labelledby="mitra-next-bookings">
       <div className="panel-heading">
@@ -48,13 +64,14 @@ export default function MitraOverview() {
             {nextAction[booking.status] || "Lihat pesanan"} <Icon name="arrowRight" size={15} />
           </Link>
         </article>)}
-      </div> : <div className="mitra-dashboard-empty"><p>Tidak ada pesanan yang memerlukan tindakan saat ini.</p><Link to="/mitra/services" className="text-link">Kelola layanan kebersihan <Icon name="arrowRight" size={15} /></Link></div>}
+      </div> : <div className="mitra-dashboard-empty"><p>Tidak ada pesanan yang memerlukan tindakan saat ini.</p><Link to="/mitra/bookings" className="text-link">Lihat pesanan <Icon name="arrowRight" size={15} /></Link></div>}
     </section>
     <div className="metrics-grid mitra-metrics">
       <MetricCard label="Pesanan masuk" value={stats?.pendingBookings ?? 0} note="Menunggu respons Anda" icon="clock" accent="amber" />
-      <MetricCard label="Layanan aktif" value={stats?.activeServices ?? 0} note={`${stats?.totalServices ?? 0} layanan terdaftar`} icon="store" />
+      <MetricCard label="Jadwal hari ini" value={stats?.todayBookings ?? 0} note="Pesanan terjadwal" icon="clock" />
       <MetricCard label="Total pesanan" value={stats?.totalBookings ?? 0} note="Sepanjang waktu" icon="calendar" accent="blue" />
       <MetricCard label="Pesanan selesai" value={stats?.completedBookings ?? 0} note="Berhasil diselesaikan" icon="check" accent="violet" />
+      <MetricCard label="Saldo tersedia" value={formatCurrency(stats?.walletBalance ?? 0)} note="Siap diajukan pencairan" icon="activity" accent="blue" />
     </div>
     <div className="section-grid mitra-overview-grid">
       <section className="panel panel-large mitra-overview-table"><div className="panel-heading"><div><h2>Pesanan terbaru</h2><p>Perbarui status pesanan agar customer mengetahui progresnya.</p></div><Link className="text-link" to="/mitra/bookings">Lihat semua <Icon name="arrowRight" size={15} /></Link></div>
@@ -65,7 +82,7 @@ export default function MitraOverview() {
           { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> }
         ]} rows={bookings.slice(0, 5)} empty="Pesanan baru akan muncul di sini." />
       </section>
-      <section className="panel revenue-panel"><div className="revenue-top"><span>Nilai pesanan selesai</span><span className="revenue-icon"><Icon name="activity" size={19} /></span></div><strong>{formatCurrency(stats?.grossCompletedValue)}</strong><p>Akumulasi nilai pesanan berstatus selesai. Belum dikurangi komisi atau biaya lain.</p><div className="revenue-footer"><span>Catatan prototype</span><span>Tanpa pembayaran otomatis</span></div></section>
+      <section className="panel revenue-panel"><div className="revenue-top"><span>Saldo Mitra</span><span className="revenue-icon"><Icon name="activity" size={19} /></span></div><strong>{formatCurrency(stats?.walletBalance ?? 0)}</strong><p>Saldo dapat dicairkan satu kali per hari. Biaya transfer ditanggung perusahaan.</p><form className="form-stack" onSubmit={submitWithdrawal}><label className="field-label">Jumlah pencairan (Rp)<input type="number" min="1" max={stats?.walletBalance ?? 0} value={withdrawAmount} onChange={(event) => setWithdrawAmount(event.target.value)} required /></label><button className="button button-primary" type="submit" disabled={withdrawing || !(stats?.walletBalance > 0)}>{withdrawing ? "Mengajukan..." : "Ajukan Pencairan"}</button></form><div className="revenue-footer"><span>Nilai pesanan selesai</span><strong>{formatCurrency(stats?.grossCompletedValue)}</strong></div></section>
     </div>
   </>;
 }

@@ -8,14 +8,17 @@ import { Button, ConfirmDialog } from "../components/UI";
 const menus = {
   ADMIN: [
     { label: "Ringkasan", to: "/admin", icon: "dashboard", end: true },
+    { label: "Layanan & Tarif", to: "/admin/services", icon: "store" },
     { label: "Verifikasi Mitra", to: "/admin/mitras", icon: "shield" },
     { label: "Pengguna", to: "/admin/users", icon: "users" },
-    { label: "Semua Pesanan", to: "/admin/bookings", icon: "calendar" }
+    { label: "Semua Pesanan", to: "/admin/bookings", icon: "calendar" },
+    { label: "Pembayaran & Klaim", to: "/admin/operations", icon: "shield" }
   ],
   MITRA: [
     { label: "Ringkasan", to: "/mitra", icon: "dashboard", end: true },
-    { label: "Layanan Saya", to: "/mitra/services", icon: "store" },
-    { label: "Pesanan Masuk", to: "/mitra/bookings", icon: "calendar" }
+    { label: "Pesanan", to: "/mitra/bookings", icon: "calendar" },
+    { label: "Jadwal", to: "/mitra/bookings", icon: "clock" },
+    { label: "Saldo", to: "/profile", icon: "activity" }
   ],
   CUSTOMER: [
     { label: "Beranda", to: "/customer", icon: "home", end: true },
@@ -201,7 +204,8 @@ export default function DashboardLayout() {
       {user.role === "MITRA" && <nav className="role-bottom-nav mitra-bottom-nav" aria-label="Navigasi Mitra">
         <NavLink to="/mitra" end aria-label="Beranda" className={({ isActive }) => isActive ? "active" : ""}><Icon name="home" size={19} /><span>Beranda</span></NavLink>
         <NavLink to="/mitra/bookings" aria-label="Pesanan" className={({ isActive }) => isActive ? "active" : ""}><Icon name="calendar" size={19} /><span>Pesanan</span></NavLink>
-        <NavLink to="/mitra/services" aria-label="Layanan" className={({ isActive }) => isActive ? "active" : ""}><Icon name="store" size={19} /><span>Layanan</span></NavLink>
+        <NavLink to="/mitra/bookings" aria-label="Jadwal" className={({ isActive }) => isActive ? "active" : ""}><Icon name="clock" size={19} /><span>Jadwal</span></NavLink>
+        <NavLink to="/profile" aria-label="Saldo" className={({ isActive }) => isActive ? "active" : ""}><Icon name="activity" size={19} /><span>Saldo</span></NavLink>
         <NavLink to="/profile" aria-label="Profil" className={({ isActive }) => isActive ? "active" : ""}><Icon name="user" size={19} /><span>Profil</span></NavLink>
       </nav>}
       {logoutConfirmOpen && <ConfirmDialog

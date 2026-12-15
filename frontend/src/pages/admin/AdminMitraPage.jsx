@@ -102,7 +102,7 @@ export default function AdminMitraPage() {
     {decisionDialog && <ConfirmDialog
       title={decisionDialog.decision === "APPROVE" ? "Setujui pendaftaran mitra?" : "Tolak pendaftaran mitra?"}
       description={decisionDialog.decision === "APPROVE"
-        ? `${decisionDialog.mitra.businessName} akan dapat mengelola dan menawarkan layanan.`
+        ? `${decisionDialog.mitra.businessName} akan dapat menerima penugasan pekerjaan kebersihan.`
         : `Alasan penolakan akan dikirim kepada ${decisionDialog.mitra.businessName}.`}
       confirmLabel={decisionDialog.decision === "APPROVE" ? "Setujui mitra" : "Tolak pendaftaran"}
       danger={decisionDialog.decision === "REJECT"}

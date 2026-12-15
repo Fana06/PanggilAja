@@ -8,6 +8,7 @@ import BookingDialog from "../../components/BookingDialog";
 export default function CustomerOverview() {
   const [stats, setStats] = useState(null);
   const [services, setServices] = useState([]);
+  const [addons, setAddons] = useState([]);
   const [searchValue, setSearchValue] = useState("");
   const [selectedService, setSelectedService] = useState(null);
   const [servicesFailed, setServicesFailed] = useState(false);
@@ -32,6 +33,7 @@ export default function CustomerOverview() {
     }
     if (serviceResult.status === "fulfilled") {
       setServices(serviceResult.value.services.slice(0, 3));
+      setAddons(serviceResult.value.addons || []);
       setServicesFailed(false);
     } else {
       setServices([]);
@@ -114,6 +116,6 @@ export default function CustomerOverview() {
     </div> : <div className="customer-service-empty">
       <EmptyState title="Belum ada layanan kebersihan tersedia" description="Cari kembali nanti atau lihat layanan kebersihan lainnya." action={<Link className="button button-secondary" to="/customer/services">Lihat layanan kebersihan</Link>} />
     </div>}
-    {selectedService && <BookingDialog service={selectedService} onClose={() => setSelectedService(null)} onCreated={bookingCreated} />}
+    {selectedService && <BookingDialog service={selectedService} addons={addons} onClose={() => setSelectedService(null)} onCreated={bookingCreated} />}
   </>;
 }

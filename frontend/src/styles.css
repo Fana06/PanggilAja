@@ -482,6 +482,20 @@ tr:last-child td { border-bottom: 0; }
 .help-contact p { margin: 5px 0 0; color: #64748b; font-size: var(--font-xs); line-height: 1.5; }
 .help-contact .button { flex: 0 0 auto; }
 
+.booking-cost-breakdown {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+}
+.booking-cost-breakdown h3 { margin: 0 0 10px; font-size: var(--font-sm); }
+.booking-cost-breakdown dl { display: grid; gap: 7px; margin: 0; }
+.booking-cost-breakdown dl div { display: flex; justify-content: space-between; gap: 16px; }
+.booking-cost-breakdown dt, .booking-cost-breakdown dd { margin: 0; color: var(--muted); font-size: var(--font-xs); }
+.booking-cost-breakdown dd { color: var(--ink); font-weight: 700; text-align: right; }
+.booking-cost-breakdown .booking-cost-total { margin-top: 3px; padding-top: 9px; border-top: 1px solid var(--line); }
+.booking-cost-breakdown .booking-cost-total dt, .booking-cost-breakdown .booking-cost-total dd { color: var(--ink); font-size: var(--font-base); font-weight: 800; }
+
 @media (max-width: 1180px) {
   .sidebar { width: var(--sidebar-width-compact); }
   .main-area { margin-left: var(--sidebar-width-compact); }

@@ -11,7 +11,7 @@ const helpByRole = {
     { question: "Bagaimana memantau pemesanan?", answer: <>Halaman <Link to="/admin/bookings">Semua Pesanan</Link> menampilkan status pemesanan yang tercatat di platform.</> }
   ],
   MITRA: [
-    { question: "Bagaimana menambahkan atau mengubah layanan?", answer: <>Buka <Link to="/mitra/services">Layanan Saya</Link>. Anda dapat menambah, mengedit, atau menonaktifkan layanan yang dikelola.</> },
+    { question: "Bagaimana layanan dan tarif ditentukan?", answer: <>Layanan dan tarif dikelola Admin melalui <strong>Layanan &amp; Tarif</strong>. Mitra menerima pesanan yang ditugaskan dan tidak mengelola katalog layanan.</> },
     { question: "Di mana saya menanggapi pesanan?", answer: <>Buka <Link to="/mitra/bookings">Pesanan Masuk</Link> untuk melihat permintaan dan memperbarui status sesuai tahap pekerjaan.</> },
     { question: "Bagaimana memperbarui detail usaha?", answer: <>Kelola nama, kontak, dan area layanan di halaman <Link to="/profile">Profil</Link>.</> }
   ],
