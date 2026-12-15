@@ -7,12 +7,16 @@ import { notifyUser, writeAudit } from "../utils/audit.js";
 import { cleaningTitleKeywords } from "../utils/cleaningScope.js";
 import {
   removeUploadedFiles,
+  removeStoredFile,
   safeOriginalName,
   storagePath,
   uploadBookingPhotos,
+  uploadPaymentProof,
   validateFileSignature
 } from "../utils/fileStorage.js";
 import { createReadStream } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { calculateBaseTariff, roundTransportationFee } from "./services.js";
 
 const router = Router();
 const reviewTagsByRating = {
@@ -33,13 +37,15 @@ const bookingInclude = {
     include: { photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } } }
   },
   history: { orderBy: { createdAt: "asc" } },
-  photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } }
+  photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } },
+  payment: true
 };
 
 function serializeBooking(booking) {
   return {
     ...booking,
     totalPrice: toNumber(booking.totalPrice),
+    payment: booking.payment ? { ...booking.payment, url: `/api/v1/bookings/${booking.id}/payment-proof` } : null,
     photos: (booking.photos || []).map((photo) => ({
       ...photo,
       url: `/api/v1/bookings/${booking.id}/photos/${photo.id}`
@@ -65,7 +71,18 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
     serviceId: z.uuid(),
     serviceAddress: z.string().trim().min(5).max(300),
     notes: z.string().trim().max(1000).optional().nullable(),
-    scheduledAt: z.string().optional().nullable()
+    scheduledAt: z.string().optional().nullable(),
+    roomLength: z.coerce.number().positive().max(100).optional(),
+    roomWidth: z.coerce.number().positive().max(100).optional(),
+    roomArea: z.coerce.number().positive().max(10000).optional(),
+    transportationDistance: z.coerce.number().min(0).max(1000).optional(),
+    genderPreference: z.enum(["ANY", "MALE", "FEMALE"]).optional(),
+    photoPermission: z.boolean().optional(),
+    approved: z.literal(true),
+    addons: z.array(z.object({
+      key: z.string().trim().min(2).max(80),
+      quantity: z.coerce.number().int().min(1).max(100)
+    })).optional().default([])
   }).parse(req.body);
 
   const scheduledAt = parseDate(input.scheduledAt);
@@ -78,21 +95,72 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
     where: {
       id: input.serviceId,
       isActive: true,
-      mitra: { is: { status: "ACTIVE" } },
-      category: { is: { slug: "kebersihan" } },
-      OR: cleaningTitleConditions
+      category: { is: { slug: "kebersihan" } }
     }
   });
   if (!service) return res.status(404).json({ message: "Layanan tidak tersedia." });
+
+  const roomArea = input.roomArea ?? (input.roomLength && input.roomWidth ? input.roomLength * input.roomWidth : null);
+  if (!roomArea) return res.status(400).json({ message: "Masukkan luas kamar atau panjang dan lebar ruangan." });
+  const baseCleaningFee = calculateBaseTariff(
+    roomArea,
+    toNumber(service.basePrice),
+    toNumber(service.areaRate),
+    toNumber(service.roundingIncrement)
+  );
+  const addonRows = await prisma.serviceAddon.findMany({
+    where: { key: { in: input.addons.map((addon) => addon.key) }, isActive: true }
+  });
+  let addonFee = 0;
+  const selectedAddons = [];
+  for (const selected of input.addons) {
+    const addon = addonRows.find((row) => row.key === selected.key);
+    if (!addon) return res.status(400).json({ message: `Add-on ${selected.key} tidak tersedia.` });
+    const unitQuantity = addon.unitQuantity;
+    const additionalQuantity = addon.additionalQuantity;
+    let fee = toNumber(addon.unitPrice);
+    if (selected.quantity > unitQuantity && additionalQuantity > 0) {
+      fee += toNumber(addon.additionalPrice) * Math.ceil((selected.quantity - unitQuantity) / additionalQuantity);
+    }
+    addonFee += fee;
+    selectedAddons.push({ key: addon.key, name: addon.name, quantity: selected.quantity, unitPrice: toNumber(addon.unitPrice), fee });
+  }
+  const distanceFee = roundTransportationFee(input.transportationDistance ?? 0);
+  const totalPrice = baseCleaningFee + addonFee + distanceFee;
+  const priceBreakdown = {
+    baseCleaningFee,
+    roomAreaFee: baseCleaningFee - toNumber(service.basePrice),
+    addons: selectedAddons,
+    addonFee,
+    transportationFee: distanceFee,
+    discount: 0,
+    protection: 0,
+    totalPrice,
+    pricingParameters: {
+      basePrice: toNumber(service.basePrice),
+      areaRate: toNumber(service.areaRate),
+      roundingIncrement: toNumber(service.roundingIncrement),
+      roomArea
+    }
+  };
 
   const booking = await prisma.$transaction(async (tx) => {
     const created = await tx.booking.create({
       data: {
         customerId: req.user.id,
-        mitraId: service.mitraId,
+        mitraId: null,
         serviceId: service.id,
         status: "PENDING",
-        totalPrice: service.price,
+        totalPrice,
+        priceBreakdown,
+        roomLength: input.roomLength ?? null,
+        roomWidth: input.roomWidth ?? null,
+        roomArea,
+        selectedAddons,
+        genderPreference: input.genderPreference ?? "ANY",
+        photoPermission: input.photoPermission ?? false,
+        transportationDistance: input.transportationDistance ?? null,
+        distanceFee,
         scheduledAt,
         serviceAddress: input.serviceAddress,
         notes: input.notes || null
@@ -100,9 +168,6 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
     });
     await tx.bookingStatusHistory.create({
       data: { bookingId: created.id, status: "PENDING", changedById: req.user.id, note: "Pesanan dibuat oleh customer." }
-    });
-    await tx.notification.create({
-      data: { userId: service.mitraId, title: "Pesanan baru", message: `Ada pesanan baru untuk layanan ${service.title}.` }
     });
     return tx.booking.findUnique({ where: { id: created.id }, include: bookingInclude });
   });
@@ -239,6 +304,7 @@ router.post("/:id/photos/completion", authenticate, authorize("MITRA"), requireA
       });
     });
     persisted = true;
+    if (previousStorageKey && previousStorageKey !== proof.storageKey) await removeStoredFile(previousStorageKey);
     res.status(201).json({
       photos: photos.map((photo) => ({ ...photo, url: `/api/v1/bookings/${req.booking.id}/photos/${photo.id}` })),
       message: "Foto bukti pekerjaan berhasil diunggah."
@@ -278,15 +344,139 @@ router.get("/:id/photos/:photoId", authenticate, asyncHandler(async (req, res) =
   }).pipe(res);
 }));
 
+router.post("/:id/payment-proof", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res, next) => {
+  const booking = await prisma.booking.findFirst({ where: { id: req.params.id, customerId: req.user.id } });
+  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+  req.booking = booking;
+  next();
+}), (req, res, next) => uploadPaymentProof(req, res, next), asyncHandler(async (req, res) => {
+  const file = req.file;
+  let persisted = false;
+  if (!file) return res.status(400).json({ message: "Unggah bukti pembayaran." });
+  try {
+    if (!await validateFileSignature(file)) {
+      return res.status(400).json({ message: "Isi file bukti pembayaran tidak sesuai dengan format yang didukung." });
+    }
+    const existing = await prisma.paymentProof.findUnique({ where: { bookingId: req.booking.id } });
+    if (existing?.status === "VERIFIED") return res.status(409).json({ message: "Pembayaran pesanan sudah diverifikasi." });
+    const previousStorageKey = existing?.storageKey;
+    const proof = existing
+      ? await prisma.paymentProof.update({
+          where: { bookingId: req.booking.id },
+          data: {
+            status: "PENDING",
+            rejectionReason: null,
+            originalName: safeOriginalName(file.originalname),
+            storageKey: file.filename,
+            mimeType: file.mimetype,
+            size: file.size,
+            uploadedById: req.user.id
+          }
+        })
+      : await prisma.paymentProof.create({
+          data: {
+            bookingId: req.booking.id,
+            uploadedById: req.user.id,
+            status: "PENDING",
+            originalName: safeOriginalName(file.originalname),
+            storageKey: file.filename,
+            mimeType: file.mimetype,
+            size: file.size
+          }
+        });
+    persisted = true;
+    await writeAudit({ actorId: req.user.id, action: "PAYMENT_PROOF_UPLOADED", entityType: "PaymentProof", entityId: proof.id });
+    res.status(201).json({ message: "Bukti pembayaran berhasil diunggah dan menunggu verifikasi Admin.", payment: { id: proof.id, status: proof.status } });
+  } finally {
+    if (!persisted) await removeUploadedFiles(file ? [file] : []);
+  }
+}));
+
+router.get("/:id/payment-proof", authenticate, asyncHandler(async (req, res) => {
+  const booking = await prisma.booking.findUnique({ where: { id: req.params.id }, select: { customerId: true, mitraId: true } });
+  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+  if (req.user.role !== "ADMIN" && ![booking.customerId, booking.mitraId].includes(req.user.id)) {
+    return res.status(403).json({ message: "Anda tidak memiliki akses ke bukti pembayaran ini." });
+  }
+  const proof = await prisma.paymentProof.findUnique({ where: { bookingId: req.params.id } });
+  if (!proof) return res.status(404).json({ message: "Bukti pembayaran belum tersedia." });
+  res.set({
+    "Cache-Control": "private, no-store",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+    "Content-Disposition": `inline; filename="${encodeURIComponent(proof.originalName)}"`,
+    "X-Content-Type-Options": "nosniff"
+  });
+  res.type(proof.mimeType);
+  createReadStream(storagePath(proof.storageKey)).on("error", (error) => {
+    if (!res.headersSent) res.status(error.code === "ENOENT" ? 404 : 500).json({ message: "Bukti pembayaran tidak dapat dibaca." });
+    else res.destroy(error);
+  }).pipe(res);
+}));
+
+router.post("/:id/claim", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const input = z.object({
+    type: z.enum(["KERUSAKAN", "KEHILANGAN", "KEBERSIHAN"]),
+    description: z.string().trim().min(10).max(1000)
+  }).parse(req.body);
+  const booking = await prisma.booking.findFirst({ where: { id: req.params.id, customerId: req.user.id } });
+  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+  if (booking.status !== "COMPLETED") return res.status(409).json({ message: "Klaim hanya dapat diajukan untuk pesanan selesai." });
+  const hours = (Date.now() - booking.updatedAt.getTime()) / 3600000;
+  if (input.type === "KEBERSIHAN" ? hours > 1 : hours > 24) {
+    return res.status(409).json({ message: "Batas waktu pengajuan klaim pesanan telah berakhir." });
+  }
+  const code = `GR-${randomBytes(4).toString("hex").toUpperCase()}`;
+  const claim = await prisma.claim.create({
+    data: { code, bookingId: booking.id, customerId: req.user.id, type: input.type, description: input.description }
+  });
+  await writeAudit({ actorId: req.user.id, action: "CLAIM_CREATED", entityType: "Claim", entityId: claim.id, details: claim.code });
+  res.status(201).json({ claim, message: `Klaim berhasil diajukan dengan kode ${claim.code}.` });
+}));
+
 router.patch("/:id/confirm", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
   const booking = await prisma.booking.findFirst({ where: { id: req.params.id, customerId: req.user.id } });
   if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
   if (booking.status !== "AWAITING_CONFIRMATION") return res.status(409).json({ message: "Pesanan belum menunggu konfirmasi." });
 
   const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${booking.id}::uuid FOR UPDATE`;
+    const current = await tx.booking.findUnique({ where: { id: booking.id }, select: { status: true } });
+    if (current?.status !== "AWAITING_CONFIRMATION") {
+      const error = new Error("Pesanan sudah dikonfirmasi atau status berubah.");
+      error.status = 409;
+      throw error;
+    }
     await tx.booking.update({ where: { id: booking.id }, data: { status: "COMPLETED" } });
     await tx.bookingStatusHistory.create({ data: { bookingId: booking.id, status: "COMPLETED", changedById: req.user.id, note: "Dikonfirmasi selesai oleh customer." } });
-    await tx.notification.create({ data: { userId: booking.mitraId, title: "Pesanan selesai", message: "Customer telah mengonfirmasi pesanan selesai." } });
+    if (booking.mitraId) {
+      const wallet = await tx.mitraWallet.upsert({
+        where: { mitraId: booking.mitraId },
+        create: { mitraId: booking.mitraId, balance: 0 },
+        update: {}
+      });
+      const breakdown = booking.priceBreakdown && typeof booking.priceBreakdown === "object" ? booking.priceBreakdown : {};
+      const baseCleaningFee = Number(breakdown.baseCleaningFee || 0);
+      const addonFee = Number(breakdown.addonFee || 0);
+      const distanceFee = Number(breakdown.transportationFee || 0);
+      const earnings = (baseCleaningFee + addonFee) * 0.7 + distanceFee;
+      const existingLedger = await tx.mitraWalletLedger.findUnique({ where: { bookingId: booking.id } });
+      if (!existingLedger) {
+        await tx.mitraWalletLedger.create({
+          data: {
+          walletId: wallet.id,
+          bookingId: booking.id,
+          type: "EARNING",
+          amount: earnings,
+          description: "Pendapatan 70% jasa/add-on dan 100% ongkos perjalanan."
+          }
+        });
+        await tx.mitraWallet.update({
+          where: { id: wallet.id },
+          data: { balance: { increment: earnings } }
+        });
+      }
+    }
+    if (booking.mitraId) await tx.notification.create({ data: { userId: booking.mitraId, title: "Pesanan selesai", message: "Customer telah mengonfirmasi pesanan selesai." } });
     return tx.booking.findUnique({ where: { id: booking.id }, include: bookingInclude });
   });
   await writeAudit({ actorId: req.user.id, action: "BOOKING_COMPLETED", entityType: "Booking", entityId: booking.id });
@@ -302,7 +492,7 @@ router.patch("/:id/cancel", authenticate, authorize("CUSTOMER"), requireActiveAc
   const updated = await prisma.$transaction(async (tx) => {
     await tx.booking.update({ where: { id: booking.id }, data: { status: "CANCELLED" } });
     await tx.bookingStatusHistory.create({ data: { bookingId: booking.id, status: "CANCELLED", changedById: req.user.id } });
-    await tx.notification.create({ data: { userId: booking.mitraId, title: "Pesanan dibatalkan", message: "Customer membatalkan pesanan." } });
+    if (booking.mitraId) await tx.notification.create({ data: { userId: booking.mitraId, title: "Pesanan dibatalkan", message: "Customer membatalkan pesanan." } });
     return tx.booking.findUnique({ where: { id: booking.id }, include: bookingInclude });
   });
   res.json({ booking: serializeBooking(updated), message: "Pesanan berhasil dibatalkan." });
@@ -365,7 +555,7 @@ router.post("/:id/review", authenticate, authorize("CUSTOMER"), requireActiveAcc
           }))
         });
       }
-      await tx.notification.create({
+      if (booking.mitraId) await tx.notification.create({
         data: { userId: booking.mitraId, title: "Ulasan baru", message: `Customer memberi rating ${input.rating} bintang untuk pesanan Anda.` }
       });
       const photos = files.length ? await tx.bookingPhoto.findMany({

@@ -50,6 +50,7 @@ function createUploader({ imagesOnly = false, fileSize, files = 1 }) {
 
 export const uploadVerificationDocument = createUploader({ fileSize: MAX_VERIFICATION_DOCUMENT_SIZE }).single("file");
 export const uploadBookingPhotos = createUploader({ imagesOnly: true, fileSize: 5 * 1024 * 1024, files: 5 }).array("files", 5);
+export const uploadPaymentProof = createUploader({ fileSize: 5 * 1024 * 1024, files: 1 }).single("file");
 
 export function safeOriginalName(filename) {
   return basename(filename.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\\/g, "/")).slice(0, 180) || "file";
@@ -73,7 +74,6 @@ export async function validateFileSignature(file) {
     const header = Buffer.alloc(12);
     const { bytesRead } = await handle.read(header, 0, header.length, 0);
     return hasValidFileSignature(header.subarray(0, bytesRead), file.mimetype);
-    return valid;
   } finally {
     await handle.close();
   }

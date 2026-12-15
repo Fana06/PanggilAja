@@ -62,6 +62,33 @@ enum BookingPhotoType {
   REVIEW
 }
 
+enum PaymentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum WalletTransactionType {
+  EARNING
+  WITHDRAWAL
+  REFUND
+  ADJUSTMENT
+}
+
+enum WithdrawalStatus {
+  PENDING
+  PAID
+  REJECTED
+  CANCELLED
+}
+
+enum ClaimStatus {
+  OPEN
+  RESOLVED
+  APPEAL
+  CANCELLED
+}
+
 model User {
   id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                  String
@@ -73,7 +100,6 @@ model User {
   updatedAt             DateTime               @updatedAt @db.Timestamptz(6)
   customerProfile       CustomerProfile?
   mitraProfile          MitraProfile?
-  services              Service[]
   customerBookings      Booking[]              @relation("CustomerBookings")
   mitraBookings         Booking[]              @relation("MitraBookings")
   changedStatuses       BookingStatusHistory[] @relation("StatusChangedBy")
@@ -81,6 +107,9 @@ model User {
   notifications         Notification[]
   auditLogs             AuditLog[]             @relation("AuditActor")
   uploadedBookingPhotos BookingPhoto[]         @relation("BookingPhotoUploader")
+  wallet                 MitraWallet?
+  withdrawals            MitraWithdrawal[]
+  claims                 Claim[]
 
   @@index([role, status])
   @@index([createdAt])
@@ -137,44 +166,75 @@ model ServiceCategory {
 
 model Service {
   id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  mitraId          String          @db.Uuid
   categoryId       String          @db.Uuid
   title            String
   description      String
+  scope            String          @default("")
+  checklist        String[]        @default([])
+  basePrice        Decimal         @default(12500) @db.Decimal(12, 2)
+  areaRate         Decimal         @default(2500) @db.Decimal(12, 2)
+  roundingIncrement Decimal        @default(500) @db.Decimal(12, 2)
   price            Decimal         @db.Decimal(12, 2)
   estimatedMinutes Int             @default(60)
   serviceArea      String?
   isActive         Boolean         @default(true)
   createdAt        DateTime        @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime        @updatedAt @db.Timestamptz(6)
-  mitra            User            @relation(fields: [mitraId], references: [id], onDelete: Restrict)
   category         ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   bookings         Booking[]
 
-  @@index([mitraId, isActive])
   @@index([categoryId, isActive])
   @@index([title])
   @@map("services")
 }
 
+model ServiceAddon {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key            String   @unique
+  name           String
+  description    String
+  isActive       Boolean  @default(true)
+  unitQuantity   Int      @default(1)
+  unitPrice      Decimal  @db.Decimal(12, 2)
+  additionalQuantity Int  @default(0)
+  additionalPrice Decimal @default(0) @db.Decimal(12, 2)
+  conditions     String[] @default([])
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("service_addons")
+}
+
 model Booking {
   id             String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   customerId     String                 @db.Uuid
-  mitraId        String                 @db.Uuid
+  mitraId        String?                @db.Uuid
   serviceId      String                 @db.Uuid
   status         BookingStatus          @default(PENDING)
   totalPrice     Decimal                @db.Decimal(12, 2)
+  priceBreakdown Json?
+  roomLength     Decimal?               @db.Decimal(6, 2)
+  roomWidth      Decimal?               @db.Decimal(6, 2)
+  roomArea       Decimal?               @db.Decimal(8, 2)
+  selectedAddons Json?
+  genderPreference String?
+  photoPermission Boolean                @default(false)
+  transportationDistance Decimal?        @db.Decimal(8, 2)
+  distanceFee    Decimal                @default(0) @db.Decimal(12, 2)
   scheduledAt    DateTime?              @db.Timestamptz(6)
   serviceAddress String
   notes          String?
   createdAt      DateTime               @default(now()) @db.Timestamptz(6)
   updatedAt      DateTime               @updatedAt @db.Timestamptz(6)
   customer       User                   @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
-  mitra          User                   @relation("MitraBookings", fields: [mitraId], references: [id], onDelete: Restrict)
+  mitra          User?                  @relation("MitraBookings", fields: [mitraId], references: [id], onDelete: Restrict)
   service        Service                @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   history        BookingStatusHistory[]
   review         Review?
   photos         BookingPhoto[]
+  payment        PaymentProof?
+  walletLedger   MitraWalletLedger?
+  claims         Claim[]
 
   @@index([customerId, createdAt])
   @@index([mitraId, status, createdAt])
@@ -194,6 +254,91 @@ model BookingStatusHistory {
 
   @@index([bookingId, createdAt])
   @@map("booking_status_history")
+}
+
+model PaymentProof {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId    String        @unique @db.Uuid
+  uploadedById String        @db.Uuid
+  status       PaymentStatus @default(PENDING)
+  originalName String
+  storageKey   String        @unique
+  mimeType     String
+  size         Int
+  rejectionReason String?
+  verifiedById String?       @db.Uuid
+  verifiedAt   DateTime?     @db.Timestamptz(6)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(6)
+  booking      Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("payment_proofs")
+}
+
+model MitraWallet {
+  id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mitraId   String              @unique @db.Uuid
+  balance   Decimal             @default(0) @db.Decimal(12, 2)
+  createdAt DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime            @updatedAt @db.Timestamptz(6)
+  mitra     User                @relation(fields: [mitraId], references: [id], onDelete: Cascade)
+  ledger    MitraWalletLedger[]
+  withdrawals MitraWithdrawal[]
+
+  @@map("mitra_wallets")
+}
+
+model MitraWalletLedger {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  walletId    String                @db.Uuid
+  bookingId   String?               @unique @db.Uuid
+  type        WalletTransactionType
+  amount      Decimal               @db.Decimal(12, 2)
+  description String
+  createdAt   DateTime              @default(now()) @db.Timestamptz(6)
+  wallet      MitraWallet           @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  booking     Booking?              @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([walletId, createdAt])
+  @@map("mitra_wallet_ledger")
+}
+
+model MitraWithdrawal {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  walletId    String           @db.Uuid
+  mitraId     String           @db.Uuid
+  amount      Decimal          @db.Decimal(12, 2)
+  status      WithdrawalStatus @default(PENDING)
+  rejectionReason String?
+  processedAt DateTime?        @db.Timestamptz(6)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime         @updatedAt @db.Timestamptz(6)
+  wallet      MitraWallet      @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  mitra       User             @relation(fields: [mitraId], references: [id], onDelete: Restrict)
+
+  @@index([mitraId, createdAt])
+  @@index([status, createdAt])
+  @@map("mitra_withdrawals")
+}
+
+model Claim {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String      @unique
+  bookingId   String      @db.Uuid
+  customerId  String      @db.Uuid
+  type        String
+  description String
+  status      ClaimStatus @default(OPEN)
+  resolution  String?
+  createdAt   DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(6)
+  booking     Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer    User        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+  @@index([bookingId, status])
+  @@map("claims")
 }
 
 model Review {

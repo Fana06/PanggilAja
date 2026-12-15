@@ -75,21 +75,45 @@ async function main() {
     create: { name: "Kebersihan", slug: "kebersihan", icon: "✦" }
   });
 
-  const services = [
-    { title: "Pembersihan Rumah Rutin", description: "Menyapu, mengepel, mengelap permukaan, dan merapikan ruang utama sesuai cakupan yang disepakati.", price: "150000", estimatedMinutes: 120, categoryId: category.id },
-    { title: "Deep Cleaning Kamar Mandi", description: "Pembersihan mendalam pada lantai, dinding, kloset, wastafel, dan kerak ringan kamar mandi.", price: "100000", estimatedMinutes: 90, categoryId: category.id },
-    { title: "Cuci Sofa dan Kasur", description: "Pembersihan kain sofa atau kasur dengan vacuum dan perlakuan noda ringan.", price: "175000", estimatedMinutes: 120, categoryId: category.id },
-    { title: "Pembersihan Pasca Renovasi", description: "Membersihkan debu konstruksi pada lantai, permukaan, dan area dalam ruang setelah renovasi.", price: "300000", estimatedMinutes: 240, categoryId: category.id },
-    { title: "Pembersihan Kantor", description: "Menyapu, mengepel, membersihkan meja dan area kerja, serta mengosongkan tempat sampah.", price: "250000", estimatedMinutes: 180, categoryId: category.id }
-  ];
-
-  for (const service of services) {
-    const existing = await prisma.service.findFirst({ where: { mitraId: mitra.id, title: service.title } });
-    if (existing) {
-      await prisma.service.update({ where: { id: existing.id }, data: { ...service, isActive: true } });
-    } else {
-      await prisma.service.create({ data: { ...service, mitraId: mitra.id } });
+  await prisma.service.upsert({
+    where: { id: "00000000-0000-0000-0000-000000000001" },
+    update: {
+      title: "Bersih Kamar Kos",
+      description: "Pembersihan kamar kos meliputi membuang sampah, merapikan tempat tidur dan meja, mengelap debu, menyapu, dan mengepel.",
+      scope: "Kamar kos, kamar tidur, permukaan terlihat, lantai, dan barang yang tidak sensitif.",
+      checklist: ["Buang sampah", "Rapikan tempat tidur", "Rapikan meja dan barang terlihat", "Elap permukaan debu", "Sapu lantai", "Mop lantai"],
+      basePrice: "12500",
+      areaRate: "2500",
+      roundingIncrement: "500",
+      price: "12500",
+      estimatedMinutes: 90,
+      isActive: true,
+      categoryId: category.id
+    },
+    create: {
+      id: "00000000-0000-0000-0000-000000000001",
+      title: "Bersih Kamar Kos",
+      description: "Pembersihan kamar kos meliputi membuang sampah, merapikan tempat tidur dan meja, mengelap debu, menyapu, dan mengepel.",
+      scope: "Kamar kos, kamar tidur, permukaan terlihat, lantai, dan barang yang tidak sensitif.",
+      checklist: ["Buang sampah", "Rapikan tempat tidur", "Rapikan meja dan barang terlihat", "Elap permukaan debu", "Sapu lantai", "Mop lantai"],
+      basePrice: "12500",
+      areaRate: "2500",
+      roundingIncrement: "500",
+      price: "12500",
+      estimatedMinutes: 90,
+      isActive: true,
+      categoryId: category.id
     }
+  });
+
+  const addons = [
+    { key: "bathroom", name: "Bersih kamar mandi dalam", description: "Pembersihan kamar mandi dalam.", unitQuantity: 1, unitPrice: "15000", additionalQuantity: 0, additionalPrice: "0" },
+    { key: "clothes", name: "Lipat atau rapikan baju", description: "Lipat atau rapikan pakaian.", unitQuantity: 15, unitPrice: "10000", additionalQuantity: 10, additionalPrice: "5000" },
+    { key: "dishes", name: "Cuci piring dan gelas", description: "Cuci piring dan gelas yang tersedia.", unitQuantity: 10, unitPrice: "5000", additionalQuantity: 10, additionalPrice: "3000" },
+    { key: "bedding", name: "Ganti sprei", description: "Ganti satu set sprei.", unitQuantity: 1, unitPrice: "5000", additionalQuantity: 0, additionalPrice: "0" }
+  ];
+  for (const addon of addons) {
+    await prisma.serviceAddon.upsert({ where: { key: addon.key }, update: addon, create: addon });
   }
 
   console.log("Seed selesai.");

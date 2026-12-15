@@ -191,7 +191,8 @@ router.get("/bookings", asyncHandler(async (req, res) => {
       customer: { select: { id: true, name: true, email: true } },
       mitra: { select: { id: true, name: true, email: true, mitraProfile: true } },
       review: { include: { photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } } } },
-      photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } }
+      photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } },
+      payment: true
     },
     orderBy: { createdAt: "desc" },
     take: 200
@@ -200,6 +201,7 @@ router.get("/bookings", asyncHandler(async (req, res) => {
     bookings: bookings.map((booking) => ({
       ...booking,
       totalPrice: toNumber(booking.totalPrice),
+      payment: booking.payment ? { ...booking.payment, url: `/api/v1/bookings/${booking.id}/payment-proof` } : null,
       photos: booking.photos.map((photo) => ({ ...photo, url: `/api/v1/bookings/${booking.id}/photos/${photo.id}` })),
       review: booking.review ? {
         ...booking.review,
@@ -207,6 +209,133 @@ router.get("/bookings", asyncHandler(async (req, res) => {
       } : null
     }))
   });
+}));
+
+router.get("/payments", asyncHandler(async (req, res) => {
+  const proofs = await prisma.paymentProof.findMany({
+    include: { booking: { include: { customer: { select: { id: true, name: true, email: true } }, service: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 200
+  });
+  res.json({ payments: proofs.map((proof) => ({
+    ...proof,
+    url: `/api/v1/bookings/${proof.bookingId}/payment-proof`
+  })) });
+}));
+
+router.patch("/payments/:bookingId/decision", asyncHandler(async (req, res) => {
+  const input = z.object({
+    decision: z.enum(["VERIFY", "REJECT"]),
+    reason: z.string().trim().max(500).optional()
+  }).parse(req.body);
+  if (input.decision === "REJECT" && (input.reason || "").length < 5) {
+    return res.status(400).json({ message: "Alasan penolakan minimal 5 karakter." });
+  }
+  const proof = await prisma.paymentProof.findUnique({ where: { bookingId: req.params.bookingId } });
+  if (!proof) return res.status(404).json({ message: "Bukti pembayaran tidak ditemukan." });
+  if (proof.status === "VERIFIED") return res.status(409).json({ message: "Bukti pembayaran sudah diverifikasi." });
+  const updated = await prisma.paymentProof.update({
+    where: { id: proof.id },
+    data: {
+      status: input.decision === "VERIFY" ? "VERIFIED" : "REJECTED",
+      rejectionReason: input.decision === "REJECT" ? input.reason : null,
+      verifiedById: req.user.id,
+      verifiedAt: new Date()
+    }
+  });
+  await writeAudit({ actorId: req.user.id, action: `PAYMENT_${updated.status}`, entityType: "PaymentProof", entityId: proof.id });
+  res.json({ payment: updated, message: input.decision === "VERIFY" ? "Pembayaran diverifikasi." : "Bukti pembayaran ditolak." });
+}));
+
+router.get("/claims", asyncHandler(async (req, res) => {
+  const claims = await prisma.claim.findMany({
+    include: { customer: { select: { id: true, name: true, email: true } }, booking: { include: { mitra: { select: { id: true, name: true, mitraProfile: true } }, service: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 200
+  });
+  res.json({ claims });
+}));
+
+router.patch("/claims/:id/decision", asyncHandler(async (req, res) => {
+  const input = z.object({
+    decision: z.enum(["RESOLVE", "APPEAL", "CANCEL"]),
+    resolution: z.string().trim().min(5).max(1000)
+  }).parse(req.body);
+  const claim = await prisma.claim.findUnique({ where: { id: req.params.id } });
+  if (!claim) return res.status(404).json({ message: "Klaim tidak ditemukan." });
+  const status = input.decision === "RESOLVE" ? "RESOLVED" : input.decision === "APPEAL" ? "APPEAL" : "CANCELLED";
+  const updated = await prisma.claim.update({ where: { id: claim.id }, data: { status, resolution: input.resolution } });
+  await writeAudit({ actorId: req.user.id, action: `CLAIM_${status}`, entityType: "Claim", entityId: claim.id, details: claim.code });
+  res.json({ claim: updated, message: "Keputusan klaim berhasil disimpan." });
+}));
+
+router.get("/withdrawals", asyncHandler(async (req, res) => {
+  const withdrawals = await prisma.mitraWithdrawal.findMany({
+    include: { mitra: { select: { id: true, name: true, email: true, mitraProfile: true } }, wallet: true },
+    orderBy: { createdAt: "desc" },
+    take: 200
+  });
+  res.json({ withdrawals: withdrawals.map((item) => ({ ...item, amount: toNumber(item.amount), wallet: { ...item.wallet, balance: toNumber(item.wallet.balance) } })) });
+}));
+
+router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
+  const input = z.object({
+    decision: z.enum(["PAID", "REJECT"]),
+    reason: z.string().trim().max(500).optional()
+  }).parse(req.body);
+  if (input.decision === "REJECT" && (input.reason || "").length < 5) {
+    return res.status(400).json({ message: "Alasan penolakan pencairan minimal 5 karakter." });
+  }
+  const withdrawal = await prisma.mitraWithdrawal.findUnique({ where: { id: req.params.id }, include: { wallet: true } });
+  if (!withdrawal) return res.status(404).json({ message: "Permintaan pencairan tidak ditemukan." });
+  if (!["PENDING"].includes(withdrawal.status)) return res.status(409).json({ message: "Permintaan pencairan sudah diproses." });
+  const updated = await prisma.$transaction(async (tx) => {
+    if (input.decision === "PAID") {
+      await tx.$queryRaw`SELECT "id" FROM "mitra_wallets" WHERE "id" = ${withdrawal.walletId}::uuid FOR UPDATE`;
+      const lockedWallet = await tx.mitraWallet.findUnique({ where: { id: withdrawal.walletId }, select: { balance: true } });
+      if (!lockedWallet || toNumber(lockedWallet.balance) + 1e-9 < toNumber(withdrawal.amount)) {
+        const error = new Error("Saldo Mitra tidak cukup untuk pencairan.");
+        error.status = 409;
+        throw error;
+      }
+      await tx.mitraWallet.update({ where: { id: withdrawal.walletId }, data: { balance: { decrement: toNumber(withdrawal.amount) } } });
+      await tx.mitraWalletLedger.create({
+        data: { walletId: withdrawal.walletId, type: "WITHDRAWAL", amount: -toNumber(withdrawal.amount), description: "Pencairan saldo Mitra diproses." }
+      });
+    }
+    return tx.mitraWithdrawal.update({
+      where: { id: withdrawal.id },
+      data: { status: input.decision === "PAID" ? "PAID" : "REJECTED", rejectionReason: input.decision === "REJECT" ? input.reason : null, processedAt: new Date() }
+    });
+  });
+  await writeAudit({ actorId: req.user.id, action: `WITHDRAWAL_${updated.status}`, entityType: "MitraWithdrawal", entityId: withdrawal.id });
+  res.json({ withdrawal: updated, message: input.decision === "PAID" ? "Pencairan ditandai selesai." : "Permintaan pencairan ditolak." });
+}));
+
+router.patch("/bookings/:id/assign", asyncHandler(async (req, res) => {
+  const input = z.object({ mitraId: z.uuid(), note: z.string().trim().max(500).optional() }).parse(req.body);
+  const booking = await prisma.booking.findUnique({ where: { id: req.params.id } });
+  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+  const mitra = await prisma.user.findUnique({
+    where: { id: input.mitraId },
+    include: { mitraProfile: true }
+  });
+  if (!mitra || mitra.role !== "MITRA" || mitra.status !== "ACTIVE"
+    || mitra.mitraProfile?.verificationStatus !== "APPROVED"
+    || mitra.mitraProfile?.businessType !== "CLEANING") {
+    return res.status(409).json({ message: "Mitra harus aktif dan telah disetujui untuk penugasan kebersihan." });
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.booking.update({ where: { id: booking.id }, data: { mitraId: mitra.id } });
+    await tx.bookingStatusHistory.create({
+      data: { bookingId: booking.id, status: booking.status, changedById: req.user.id, note: input.note || "Mitra ditugaskan secara manual oleh Admin." }
+    });
+    await tx.notification.create({
+      data: { userId: mitra.id, title: "Penugasan pesanan", message: "Admin menugaskan Anda untuk menangani pesanan kebersihan." }
+    });
+  });
+  await writeAudit({ actorId: req.user.id, action: "BOOKING_ASSIGNED", entityType: "Booking", entityId: booking.id, details: mitra.id });
+  res.json({ message: "Mitra berhasil ditugaskan.", mitra: { id: mitra.id, name: mitra.name } });
 }));
 
 export default router;
