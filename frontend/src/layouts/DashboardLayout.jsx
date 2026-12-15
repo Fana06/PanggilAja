@@ -130,14 +130,14 @@ export default function DashboardLayout() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <Link to="/profile" className="sidebar-user" aria-label="Buka profil akun">
+          <div className="sidebar-user">
             <span className="avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
             <span className="sidebar-user-copy">
               <strong>{user.name}</strong>
               <small className="sidebar-role-label">{roleLabels[user.role]}</small>
               <small>{user.email}</small>
             </span>
-          </Link>
+          </div>
           <Button
             variant="danger"
             className="sidebar-logout"
@@ -186,9 +186,6 @@ export default function DashboardLayout() {
                 ))}
               </div>}
             </div>}
-            <Link to="/profile" className="topbar-profile" aria-label="Buka profil akun" title="Profil">
-              <span className="topbar-avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
-            </Link>
           </div>
         </header>
         <div className="page-content"><Outlet /></div>

@@ -180,8 +180,7 @@ a { color: inherit; text-decoration: none; }
 .nav-count { margin-left: auto; background: #e3a84c; color: #fff; border-radius: 20px; min-width: 22px; padding: 2px 6px; text-align: center; font-size: var(--font-xs); }
 .sidebar-bottom { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); flex: 0 0 auto; }
 .sidebar-user { display: grid; grid-template-columns: 40px minmax(0,1fr); align-items: start; gap: 11px; padding: 0 4px; margin: 0; color: inherit; border-radius: var(--radius-sm); }
-.sidebar-user:hover .sidebar-user-copy strong { color: #1e40af; }
-.avatar, .topbar-avatar, .provider-avatar { width: 38px; height: 38px; flex: 0 0 auto; border-radius: var(--radius-sm); display: grid; place-items: center; color: #1e40af; background: #dbeafe; font: 800 var(--font-sm) var(--font-family); }
+.avatar, .provider-avatar { width: 38px; height: 38px; flex: 0 0 auto; border-radius: var(--radius-sm); display: grid; place-items: center; color: #1e40af; background: #dbeafe; font: 800 var(--font-sm) var(--font-family); }
 .sidebar-user-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .sidebar-user-copy strong { color: #172b4d; font-size: var(--font-xs); font-weight: 700; overflow-wrap: anywhere; }
 .sidebar-user-copy small { color: #536782; font-size: var(--font-xs); overflow-wrap: anywhere; line-height: 1.4; }
@@ -201,8 +200,6 @@ a { color: inherit; text-decoration: none; }
 .icon-button { width: 40px; height: 40px; position: relative; display: grid; place-items: center; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; color: #536782; }
 .icon-button:hover { border-color: #93c5fd; background: #f7fbff; color: #1e40af; }
 .notification-count { position: absolute; min-width: 19px; height: 19px; padding: 0 4px; display: grid; place-items: center; top: -5px; right: -5px; background: #dc2626; color: #fff; border: 2px solid #fff; border-radius: 99px; font-size: var(--font-xs); font-weight: 800; }
-.topbar-profile { display: inline-flex; border-radius: 10px; }
-.topbar-avatar { width: 36px; height: 36px; border-radius: 10px; }
 .mobile-menu-button { display: none; width: 40px; height: 40px; align-items: center; justify-content: center; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; color: #536782; }
 .role-bottom-nav { display: none; }
 .page-content { width: 100%; max-width: 1560px; padding: 32px 36px 44px; margin: 0 auto; flex: 1; }
@@ -325,6 +322,10 @@ tr:last-child td { border-bottom: 0; }
 .service-editor .panel-heading { padding-left: 0; padding-right: 0; }
 .close-button { width: 29px; height: 29px; border: 1px solid #e8ede8; color: #748077; background: #fff; border-radius: 8px; font-size: 17px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.service-card-summary { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 14px 0; margin: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: #536782; font-size: var(--font-xs); }
+.service-card-summary strong { color: #172b4d; }
+.service-admin-actions { flex-wrap: wrap; }
+.service-edit-dialog { width: min(100%, 680px); }
 .service-manage-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-4); }
 .service-manage-card { padding: 20px; }
 .service-manage-card.inactive { opacity: .7; }
@@ -526,7 +527,6 @@ tr:last-child td { border-bottom: 0; }
   .role-bottom-nav a:focus-visible { outline: 3px solid #93c5fd; outline-offset: -2px; }
   .customer-main-area .page-content, .mitra-main-area .page-content { padding-bottom: calc(var(--role-bottom-nav-height) + 18px); }
   .customer-main-area .app-footer, .mitra-main-area .app-footer { padding-bottom: calc(var(--role-bottom-nav-height) + 12px); }
-  .customer-main-area .topbar-profile, .mitra-main-area .topbar-profile { display: none; }
   .mitra-dashboard-mobile-list { display: grid; gap: 10px; padding: 0 14px 14px; }
   .mitra-dashboard-bookings .panel-heading { padding-bottom: 14px; }
   .mitra-overview-table { display: none; }
@@ -569,6 +569,8 @@ tr:last-child td { border-bottom: 0; }
   .page-heading-action { width: 100%; }
   .page-heading-action .button { width: 100%; }
   .booking-actions .button, .service-card-actions .button, .form-actions .button { min-height: 44px; }
+  .service-card-summary { flex-direction: column; gap: 8px; }
+  .service-admin-actions .button { flex: 1 1 140px; }
   .metrics-grid { gap: 10px; }
   .metric-card { padding: 14px 12px; gap: 9px; }
   .metric-icon { width: 36px; height: 36px; border-radius: var(--radius-sm); }

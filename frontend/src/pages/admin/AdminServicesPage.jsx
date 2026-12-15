@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, formatCurrency } from "../../services/api";
-import { Alert, Button, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
+import { Alert, Button, ConfirmDialog, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
 
 export default function AdminServicesPage() {
   const [services, setServices] = useState([]);
@@ -10,6 +10,8 @@ export default function AdminServicesPage() {
   const [creating, setCreating] = useState(false);
   const [createServiceOpen, setCreateServiceOpen] = useState(false);
   const [createAddonOpen, setCreateAddonOpen] = useState(false);
+  const [editingService, setEditingService] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const { feedback, success, error, clearFeedback } = useFeedback();
 
   const load = async () => {
@@ -25,14 +27,29 @@ export default function AdminServicesPage() {
       const result = await api(`/services/${service.id}`, { method: "PATCH", body });
       success(result.message);
       await load();
+      return true;
     } catch (err) { error(err.message); }
     finally { setSavingId(null); }
+    return false;
   };
   const updateAddon = async (addon, body) => {
     setSavingId(addon.id); clearFeedback();
     try {
       const result = await api(`/services/addons/${addon.id}`, { method: "PATCH", body });
       success(result.message);
+      await load();
+      return true;
+    } catch (err) { error(err.message); }
+    finally { setSavingId(null); }
+    return false;
+  };
+  const remove = async (item, kind) => {
+    setSavingId(item.id); clearFeedback();
+    try {
+      const path = kind === "service" ? `/services/${item.id}` : `/services/addons/${item.id}`;
+      const result = await api(path, { method: "DELETE" });
+      success(result.message);
+      setDeleteTarget(null);
       await load();
     } catch (err) { error(err.message); }
     finally { setSavingId(null); }
@@ -53,7 +70,7 @@ export default function AdminServicesPage() {
     const changes = Object.fromEntries(Object.entries(values).filter(([field, value]) =>
       JSON.stringify(value) !== JSON.stringify(field === "checklist" ? service.checklist || [] : service[field])
     ));
-    if (Object.keys(changes).length) await updateService(service, changes);
+    if (Object.keys(changes).length && await updateService(service, changes)) setEditingService(null);
   };
   const submitAddon = async (event, addon) => {
     event.preventDefault();
@@ -107,8 +124,8 @@ export default function AdminServicesPage() {
 
   if (loading) return <Loading />;
   return <>
-    <PageHeading eyebrow="LAYANAN PLATFORM" title="Layanan & Tarif" description="Kelola layanan, tarif, checklist, dan add-on secara terpusat." action={<Button variant="secondary" onClick={() => setCreateServiceOpen((open) => !open)}>Tambah Layanan</Button>} />
-    <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
+    <PageHeading eyebrow="LAYANAN PLATFORM" title="Layanan & Tarif" description="Kelola layanan, tarif, checklist, dan add-on secara terpusat." action={<Button variant="secondary" onClick={() => setCreateServiceOpen((open) => !open)}>{createServiceOpen ? "Tutup Form" : "Tambah Layanan"}</Button>} />
+    {!deleteTarget && <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>}
     {createServiceOpen && <form className="panel form-stack" onSubmit={(event) => create(event, "service")}>
       <div className="panel-heading"><div><h2>Layanan baru</h2><p>Isi informasi dan tarif layanan yang akan ditampilkan ke customer.</p></div></div>
       <label className="field-label">Nama layanan<input name="title" minLength={3} maxLength={100} required /></label>
@@ -128,25 +145,18 @@ export default function AdminServicesPage() {
         <div><h2>{service.title}</h2><p>{service.description}</p></div>
         <StatusBadge status={service.isActive ? "ACTIVE" : "SUSPENDED"} />
       </div>
-      <form className="form-stack" onSubmit={(event) => submitService(event, service)}>
-        <label className="field-label">Nama layanan<input name="title" defaultValue={service.title} minLength={3} maxLength={100} required /></label>
-        <label className="field-label">Deskripsi<textarea name="description" defaultValue={service.description} minLength={10} maxLength={1200} rows={3} required /></label>
-        <label className="field-label">Ruang lingkup<textarea name="scope" defaultValue={service.scope} minLength={10} maxLength={1200} rows={3} /></label>
-        <div className="form-grid-three">
-          <label className="field-label">Harga dasar (Rp)<input name="basePrice" type="number" min="0" max="100000000" defaultValue={service.basePrice} required /></label>
-          <label className="field-label">Tarif per m² (Rp)<input name="areaRate" type="number" min="0" max="100000000" defaultValue={service.areaRate} required /></label>
-          <label className="field-label">Pembulatan (Rp)<input name="roundingIncrement" type="number" min="1" max="100000000" defaultValue={service.roundingIncrement} required /></label>
-        </div>
-        <label className="field-label">Checklist (satu item per baris)<textarea name="checklist" defaultValue={(service.checklist || []).join("\n")} rows={5} /></label>
-        <label className="field-label">Estimasi durasi (menit)<input name="estimatedMinutes" type="number" min="15" max="1440" defaultValue={service.estimatedMinutes} required /></label>
-        <div className="form-actions">
-          <Button type="submit" loading={savingId === service.id}>Simpan Perubahan</Button>
-          <Button variant="secondary" disabled={savingId === service.id} onClick={() => updateService(service, { isActive: !service.isActive })}>{service.isActive ? "Nonaktifkan" : "Aktifkan"} layanan</Button>
-        </div>
-      </form>
+      <div className="service-card-summary">
+        <span>Harga dasar: <strong>{formatCurrency(service.basePrice)}</strong></span>
+        <span>Tarif per m²: <strong>{formatCurrency(service.areaRate)}</strong></span>
+        <span>Durasi: <strong>{service.estimatedMinutes} menit</strong></span>
+      </div>
+      <div className="form-actions service-admin-actions">
+        <Button variant="secondary" onClick={() => setEditingService(service)}>Edit Layanan</Button>
+        <Button variant="danger-outline" disabled={savingId === service.id} onClick={() => setDeleteTarget({ item: service, kind: "service" })}>Hapus Layanan</Button>
+      </div>
     </section>)}
     <section className="panel">
-      <div className="panel-heading"><div><h2>Add-on</h2><p>Harga dan kuantitas yang dapat dipilih customer.</p></div><Button variant="secondary" onClick={() => setCreateAddonOpen((open) => !open)}>Tambah Add-on</Button></div>
+      <div className="panel-heading"><div><h2>Add-on</h2><p>Harga dan kuantitas yang dapat dipilih customer.</p></div><Button variant="secondary" onClick={() => setCreateAddonOpen((open) => !open)}>{createAddonOpen ? "Tutup Form" : "Tambah Add-on"}</Button></div>
       {createAddonOpen && <form className="form-stack" onSubmit={(event) => create(event, "addon")}>
         <div className="form-grid-two">
           <label className="field-label">Kunci (huruf kecil dan tanda hubung)<input name="key" pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={80} required /></label>
@@ -179,10 +189,41 @@ export default function AdminServicesPage() {
             <div className="form-actions">
               <Button type="submit" loading={savingId === addon.id}>Simpan Perubahan</Button>
               <Button variant="secondary" disabled={savingId === addon.id} onClick={() => updateAddon(addon, { isActive: !addon.isActive })}>{addon.isActive ? "Nonaktifkan" : "Aktifkan"}</Button>
+              <Button variant="danger-outline" disabled={savingId === addon.id} onClick={() => setDeleteTarget({ item: addon, kind: "addon" })}>Hapus Add-on</Button>
             </div>
           </form>
         </article>)}
       </div>}
     </section>
+    {editingService && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingService(null); }}>
+      <section className="modal-card service-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-service-title">
+        <div className="modal-header"><div><div className="eyebrow">EDIT LAYANAN</div><h2 id="edit-service-title">{editingService.title}</h2></div><button type="button" className="close-button" aria-label="Tutup edit layanan" onClick={() => setEditingService(null)}>×</button></div>
+        <form className="form-stack" onSubmit={(event) => submitService(event, editingService)}>
+          <label className="field-label">Nama layanan<input name="title" defaultValue={editingService.title} minLength={3} maxLength={100} required /></label>
+          <label className="field-label">Deskripsi<textarea name="description" defaultValue={editingService.description} minLength={10} maxLength={1200} rows={3} required /></label>
+          <label className="field-label">Ruang lingkup<textarea name="scope" defaultValue={editingService.scope} minLength={10} maxLength={1200} rows={3} /></label>
+          <div className="form-grid-three">
+            <label className="field-label">Harga dasar (Rp)<input name="basePrice" type="number" min="0" max="100000000" defaultValue={editingService.basePrice} required /></label>
+            <label className="field-label">Tarif per m² (Rp)<input name="areaRate" type="number" min="0" max="100000000" defaultValue={editingService.areaRate} required /></label>
+            <label className="field-label">Pembulatan (Rp)<input name="roundingIncrement" type="number" min="1" max="100000000" defaultValue={editingService.roundingIncrement} required /></label>
+          </div>
+          <label className="field-label">Checklist (satu item per baris)<textarea name="checklist" defaultValue={(editingService.checklist || []).join("\n")} rows={5} /></label>
+          <label className="field-label">Estimasi durasi (menit)<input name="estimatedMinutes" type="number" min="15" max="1440" defaultValue={editingService.estimatedMinutes} required /></label>
+          <div className="form-actions"><Button type="button" variant="secondary" onClick={() => setEditingService(null)}>Batal</Button><Button type="submit" loading={savingId === editingService.id}>Simpan Perubahan</Button></div>
+        </form>
+      </section>
+    </div>}
+    {deleteTarget && <ConfirmDialog
+      title={`Hapus ${deleteTarget.kind === "service" ? "layanan" : "add-on"}?`}
+      description={deleteTarget.kind === "service"
+        ? "Layanan akan dihapus dari katalog. Jika sudah memiliki booking, datanya diarsipkan agar riwayat transaksi tetap utuh."
+        : "Add-on akan dihapus dari katalog. Rincian add-on pada booking lama tetap tersimpan."}
+      confirmLabel="Hapus"
+      danger
+      busy={savingId === deleteTarget.item.id}
+      errorMessage={feedback?.type === "error" ? feedback.message : null}
+      onCancel={() => { setDeleteTarget(null); clearFeedback(); }}
+      onConfirm={() => remove(deleteTarget.item, deleteTarget.kind)}
+    />}
   </>;
 }

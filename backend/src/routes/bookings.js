@@ -72,8 +72,8 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
     serviceAddress: z.string().trim().min(5).max(300),
     notes: z.string().trim().max(1000).optional().nullable(),
     scheduledAt: z.string().optional().nullable(),
-    roomLength: z.coerce.number().positive().max(100).optional(),
-    roomWidth: z.coerce.number().positive().max(100).optional(),
+    roomLength: z.coerce.number().min(1).max(100).optional(),
+    roomWidth: z.coerce.number().min(1).max(100).optional(),
     roomArea: z.coerce.number().positive().max(10000).optional(),
     transportationDistance: z.coerce.number().min(0).max(1000).optional(),
     genderPreference: z.enum(["ANY", "MALE", "FEMALE"]).optional(),
@@ -94,58 +94,68 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
     return res.status(400).json({ message: "Jadwal pemesanan harus berada di masa mendatang." });
   }
 
-  const service = await prisma.service.findFirst({
-    where: {
-      id: input.serviceId,
-      isActive: true,
-      category: { is: { slug: "kebersihan" } }
-    }
-  });
-  if (!service) return res.status(404).json({ message: "Layanan tidak tersedia." });
-
   const roomArea = input.roomArea ?? (input.roomLength && input.roomWidth ? input.roomLength * input.roomWidth : null);
   if (!roomArea) return res.status(400).json({ message: "Masukkan luas kamar atau panjang dan lebar ruangan." });
-  const baseCleaningFee = calculateBaseTariff(
-    roomArea,
-    toNumber(service.basePrice),
-    toNumber(service.areaRate),
-    toNumber(service.roundingIncrement)
-  );
-  const addonRows = await prisma.serviceAddon.findMany({
-    where: { key: { in: input.addons.map((addon) => addon.key) }, isActive: true }
-  });
-  let addonFee = 0;
-  const selectedAddons = [];
-  for (const selected of input.addons) {
-    const addon = addonRows.find((row) => row.key === selected.key);
-    if (!addon) return res.status(400).json({ message: `Add-on ${selected.key} tidak tersedia.` });
-    const fee = calculateAddonFee(addon, selected.quantity);
-    addonFee += fee;
-    selectedAddons.push({ key: addon.key, name: addon.name, quantity: selected.quantity, unitPrice: toNumber(addon.unitPrice), fee });
-  }
-  const distanceFee = roundTransportationFee(input.transportationDistance ?? 0);
-  const totalPrice = baseCleaningFee + addonFee + distanceFee;
-  if (!Number.isFinite(totalPrice) || totalPrice > 9999999999.99) {
-    return res.status(400).json({ message: "Total biaya pesanan melebihi batas yang dapat diproses." });
-  }
-  const priceBreakdown = {
-    baseCleaningFee,
-    roomAreaFee: baseCleaningFee - toNumber(service.basePrice),
-    addons: selectedAddons,
-    addonFee,
-    transportationFee: distanceFee,
-    discount: 0,
-    protection: 0,
-    totalPrice,
-    pricingParameters: {
-      basePrice: toNumber(service.basePrice),
-      areaRate: toNumber(service.areaRate),
-      roundingIncrement: toNumber(service.roundingIncrement),
-      roomArea
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "services" WHERE "id" = ${input.serviceId}::uuid FOR SHARE`;
+    const service = await tx.service.findFirst({
+      where: {
+        id: input.serviceId,
+        isActive: true,
+        category: { is: { slug: "kebersihan" } },
+        OR: cleaningTitleConditions
+      }
+    });
+    if (!service) {
+      const error = new Error("Layanan sudah tidak tersedia. Muat ulang katalog, lalu pilih layanan aktif.");
+      error.status = 409;
+      throw error;
     }
-  };
-
-  const booking = await prisma.$transaction(async (tx) => {
+    const baseCleaningFee = calculateBaseTariff(
+      roomArea,
+      toNumber(service.basePrice),
+      toNumber(service.areaRate),
+      toNumber(service.roundingIncrement)
+    );
+    const addonRows = await tx.serviceAddon.findMany({
+      where: { key: { in: input.addons.map((addon) => addon.key) }, isActive: true }
+    });
+    let addonFee = 0;
+    const selectedAddons = [];
+    for (const selected of input.addons) {
+      const addon = addonRows.find((row) => row.key === selected.key);
+      if (!addon) {
+        const error = new Error(`Add-on ${selected.key} tidak tersedia. Muat ulang katalog dan coba lagi.`);
+        error.status = 400;
+        throw error;
+      }
+      const fee = calculateAddonFee(addon, selected.quantity);
+      addonFee += fee;
+      selectedAddons.push({ key: addon.key, name: addon.name, quantity: selected.quantity, unitPrice: toNumber(addon.unitPrice), fee });
+    }
+    const distanceFee = roundTransportationFee(input.transportationDistance ?? 0);
+    const totalPrice = baseCleaningFee + addonFee + distanceFee;
+    if (!Number.isFinite(totalPrice) || totalPrice > 9999999999.99) {
+      const error = new Error("Total biaya pesanan melebihi batas yang dapat diproses.");
+      error.status = 400;
+      throw error;
+    }
+    const priceBreakdown = {
+      baseCleaningFee,
+      roomAreaFee: baseCleaningFee - toNumber(service.basePrice),
+      addons: selectedAddons,
+      addonFee,
+      transportationFee: distanceFee,
+      discount: 0,
+      protection: 0,
+      totalPrice,
+      pricingParameters: {
+        basePrice: toNumber(service.basePrice),
+        areaRate: toNumber(service.areaRate),
+        roundingIncrement: toNumber(service.roundingIncrement),
+        roomArea
+      }
+    };
     const created = await tx.booking.create({
       data: {
         customerId: req.user.id,
@@ -170,11 +180,14 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
     await tx.bookingStatusHistory.create({
       data: { bookingId: created.id, status: "PENDING", changedById: req.user.id, note: "Pesanan dibuat oleh customer." }
     });
-    return tx.booking.findUnique({ where: { id: created.id }, include: bookingInclude });
+    return {
+      booking: await tx.booking.findUnique({ where: { id: created.id }, include: bookingInclude }),
+      serviceTitle: service.title
+    };
   });
 
-  await writeAudit({ actorId: req.user.id, action: "BOOKING_CREATED", entityType: "Booking", entityId: booking.id, details: service.title });
-  res.status(201).json({ booking: serializeBooking(booking), message: "Pemesanan berhasil dibuat." });
+  await writeAudit({ actorId: req.user.id, action: "BOOKING_CREATED", entityType: "Booking", entityId: result.booking.id, details: result.serviceTitle });
+  res.status(201).json({ booking: serializeBooking(result.booking), message: "Pemesanan berhasil dibuat." });
 }));
 
 router.get("/", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {

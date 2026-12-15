@@ -71,7 +71,14 @@ export async function api(path, options = {}) {
   if (payload.csrfToken) csrfToken = payload.csrfToken;
   if (!response.ok) {
     if (response.status === 403 && String(payload.message || "").toLowerCase().includes("csrf")) csrfToken = null;
-    throw new ApiError(payload.message || "Permintaan gagal diproses.", response.status, payload);
+    const issues = Array.isArray(payload.issues) ? payload.issues
+      .map((issue) => {
+        const path = Array.isArray(issue.path) ? issue.path.join(".") : "";
+        return `${path ? `${path}: ` : ""}${issue.message || "Nilai tidak valid."}`;
+      })
+      .filter(Boolean) : [];
+    const message = payload.message || "Permintaan gagal diproses.";
+    throw new ApiError(issues.length ? `${message} ${issues.join(" ")}` : message, response.status, payload);
   }
   if (path === "/auth/logout") csrfToken = null;
   return payload;

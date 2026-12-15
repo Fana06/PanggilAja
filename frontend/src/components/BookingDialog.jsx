@@ -62,7 +62,7 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
       <div className="booking-quote"><span>Estimasi biaya layanan</span><strong>{roomArea ? formatCurrency(totalEstimate) : "Masukkan ukuran kamar"}</strong></div>
       <Alert type="error">{error}</Alert>
       <form className="form-stack" onSubmit={submit}>
-        <label className="field-label">Alamat layanan<textarea rows={2} value={form.serviceAddress} onChange={(e) => setForm({ ...form, serviceAddress: e.target.value })} placeholder="Masukkan alamat lengkap lokasi layanan" required minLength={5} /></label>
+        <label className="field-label">Alamat layanan<textarea rows={2} maxLength={300} value={form.serviceAddress} onChange={(e) => setForm({ ...form, serviceAddress: e.target.value })} placeholder="Masukkan alamat lengkap lokasi layanan" required minLength={5} /></label>
         <div className="form-grid-three">
           <label className="field-label">Panjang kamar (m)<input type="number" min="1" max="100" step="0.1" value={form.roomLength} onChange={(e) => setForm({ ...form, roomLength: e.target.value })} required /></label>
           <label className="field-label">Lebar kamar (m)<input type="number" min="1" max="100" step="0.1" value={form.roomWidth} onChange={(e) => setForm({ ...form, roomWidth: e.target.value })} required /></label>
@@ -72,7 +72,7 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
         {addons.length > 0 && <fieldset className="form-stack"><legend className="field-label">Add-on</legend>{addons.map((addon) => <label className="field-label" key={addon.key}>{addon.name}<small>{addon.description}</small><input type="number" min="0" max="100" value={form.addons[addon.key] || 0} onChange={(e) => setForm((current) => ({ ...current, addons: { ...current.addons, [addon.key]: e.target.value } }))} /></label>)}</fieldset>}
         <label className="field-label check-label"><input type="checkbox" checked={form.photoPermission} onChange={(e) => setForm({ ...form, photoPermission: e.target.checked })} /> Izinkan Mitra mengambil foto sebelum dan sesudah pekerjaan</label>
         <label className="field-label">Jadwal yang diinginkan <span className="field-optional">(opsional)</span><input type="datetime-local" value={form.scheduledAt} onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })} min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)} /></label>
-        <label className="field-label">Catatan untuk mitra <span className="field-optional">(opsional)</span><textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Jelaskan kebutuhan atau detail tambahan..." /></label>
+        <label className="field-label">Catatan untuk mitra <span className="field-optional">(opsional)</span><textarea rows={3} maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Jelaskan kebutuhan atau detail tambahan..." /></label>
         <section className="booking-cost-breakdown" aria-label="Rincian biaya">
           <h3>Rincian biaya</h3>
           <dl>

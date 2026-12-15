@@ -5,7 +5,8 @@ import { authenticate, authorize, requireActiveAccount } from "../middleware/aut
 import { asyncHandler, toNumber } from "../utils/http.js";
 import { writeAudit } from "../utils/audit.js";
 import { calculateBaseTariff, roundTransportationFee } from "../utils/pricing.js";
-import { cleaningTitleKeywords, isCleaningServiceTitle } from "../utils/cleaningScope.js";
+import { cleaningTitleKeywords } from "../utils/cleaningScope.js";
+import { serviceInput, serviceUpdateInput } from "../utils/serviceValidation.js";
 
 const router = Router();
 
@@ -18,21 +19,6 @@ const cleaningServiceFilter = () => ({
 });
 
 const decimalNumber = z.coerce.number().min(0).max(100000000);
-const serviceInput = z.object({
-  title: z.string().trim().min(3).max(100),
-  description: z.string().trim().min(10).max(1200),
-  scope: z.string().trim().min(10).max(1200),
-  checklist: z.array(z.string().trim().min(2).max(200)).min(1).max(30),
-  basePrice: decimalNumber.optional(),
-  areaRate: decimalNumber.optional(),
-  roundingIncrement: decimalNumber.min(1).optional(),
-  estimatedMinutes: z.coerce.number().int().min(15).max(1440).optional(),
-  isActive: z.boolean().optional()
-}).superRefine((input, context) => {
-  if (input.title && !isCleaningServiceTitle(input.title)) {
-    context.addIssue({ code: "custom", path: ["title"], message: "Nama layanan harus terkait pekerjaan kebersihan." });
-  }
-});
 
 async function getCleaningCategory() {
   return prisma.serviceCategory.upsert({
@@ -64,10 +50,12 @@ router.get("/", asyncHandler(async (req, res) => {
       isActive: true,
       ...cleaningServiceFilter(),
       ...(q ? {
-        OR: [
-          { title: { contains: q, mode: "insensitive" } },
-          { description: { contains: q, mode: "insensitive" } }
-        ]
+        AND: [{
+          OR: [
+            { title: { contains: q, mode: "insensitive" } },
+            { description: { contains: q, mode: "insensitive" } }
+          ]
+        }]
       } : {})
     },
     include: { category: true },
@@ -101,6 +89,7 @@ router.get("/admin", authenticate, authorize("ADMIN"), requireActiveAccount, asy
 }));
 
 router.patch("/addons/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID add-on tidak valid." });
   const input = z.object({
     name: z.string().trim().min(3).max(100).optional(),
     description: z.string().trim().min(5).max(1200).optional(),
@@ -116,6 +105,15 @@ router.patch("/addons/:id", authenticate, authorize("ADMIN"), requireActiveAccou
   const addon = await prisma.serviceAddon.update({ where: { id: existing.id }, data: input });
   await writeAudit({ actorId: req.user.id, action: "ADDON_UPDATED", entityType: "ServiceAddon", entityId: addon.id });
   res.json({ addon: { ...addon, unitPrice: toNumber(addon.unitPrice), additionalPrice: toNumber(addon.additionalPrice) }, message: "Konfigurasi add-on berhasil diperbarui." });
+}));
+
+router.delete("/addons/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID add-on tidak valid." });
+  const existing = await prisma.serviceAddon.findUnique({ where: { id: req.params.id } });
+  if (!existing) return res.status(404).json({ message: "Konfigurasi add-on tidak ditemukan." });
+  await prisma.serviceAddon.delete({ where: { id: existing.id } });
+  await writeAudit({ actorId: req.user.id, action: "ADDON_DELETED", entityType: "ServiceAddon", entityId: existing.id });
+  res.json({ message: "Add-on berhasil dihapus dari katalog. Rincian pada booking lama tetap tersimpan." });
 }));
 
 router.post("/addons", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
@@ -168,7 +166,8 @@ router.post("/", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHa
 }));
 
 router.patch("/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
-  const input = serviceInput.partial().parse(req.body);
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID layanan tidak valid." });
+  const input = serviceUpdateInput.parse(req.body);
   const existing = await prisma.service.findFirst({
     where: { id: req.params.id, ...cleaningServiceFilter() }
   });
@@ -186,13 +185,33 @@ router.patch("/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asy
 }));
 
 router.delete("/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
-  const existing = await prisma.service.findFirst({
-    where: { id: req.params.id, ...cleaningServiceFilter() }
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID layanan tidak valid." });
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "services" WHERE "id" = ${req.params.id}::uuid FOR UPDATE`;
+    const existing = await tx.service.findFirst({
+      where: { id: req.params.id, ...cleaningServiceFilter() }
+    });
+    if (!existing) return null;
+    const bookingCount = await tx.booking.count({ where: { serviceId: existing.id } });
+    if (bookingCount > 0) {
+      await tx.service.update({ where: { id: existing.id }, data: { isActive: false } });
+      return { id: existing.id, archived: true };
+    }
+    await tx.service.delete({ where: { id: existing.id } });
+    return { id: existing.id, archived: false };
   });
-  if (!existing) return res.status(404).json({ message: "Konfigurasi layanan tidak ditemukan." });
-  await prisma.service.update({ where: { id: existing.id }, data: { isActive: false } });
-  await writeAudit({ actorId: req.user.id, action: "SERVICE_DEACTIVATED", entityType: "Service", entityId: existing.id });
-  res.json({ message: "Layanan berhasil dinonaktifkan." });
+  if (!result) return res.status(404).json({ message: "Konfigurasi layanan tidak ditemukan." });
+  await writeAudit({
+    actorId: req.user.id,
+    action: result.archived ? "SERVICE_ARCHIVED" : "SERVICE_DELETED",
+    entityType: "Service",
+    entityId: result.id
+  });
+  res.json({
+    message: result.archived
+      ? "Layanan diarsipkan karena sudah memiliki booking. Riwayat transaksi tetap utuh."
+      : "Layanan berhasil dihapus dari katalog."
+  });
 }));
 
 router.get("/mine", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res) => {
