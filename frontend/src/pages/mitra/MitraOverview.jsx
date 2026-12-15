@@ -71,7 +71,6 @@ export default function MitraOverview() {
       <MetricCard label="Jadwal hari ini" value={stats?.todayBookings ?? 0} note="Pesanan terjadwal" icon="clock" />
       <MetricCard label="Total pesanan" value={stats?.totalBookings ?? 0} note="Sepanjang waktu" icon="calendar" accent="blue" />
       <MetricCard label="Pesanan selesai" value={stats?.completedBookings ?? 0} note="Berhasil diselesaikan" icon="check" accent="violet" />
-      <MetricCard label="Saldo tersedia" value={formatCurrency(stats?.walletBalance ?? 0)} note="Siap diajukan pencairan" icon="activity" accent="blue" />
     </div>
     <div className="section-grid mitra-overview-grid">
       <section className="panel panel-large mitra-overview-table"><div className="panel-heading"><div><h2>Pesanan terbaru</h2><p>Perbarui status pesanan agar customer mengetahui progresnya.</p></div><Link className="text-link" to="/mitra/bookings">Lihat semua <Icon name="arrowRight" size={15} /></Link></div>

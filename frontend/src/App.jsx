@@ -55,6 +55,7 @@ function AppRoutes() {
           <Route path="/mitra" element={<MitraOverview />} />
           <Route path="/mitra/services" element={<Navigate to="/mitra" replace />} />
           <Route path="/mitra/bookings" element={<MitraBookingsPage />} />
+          <Route path="/mitra/schedule" element={<MitraBookingsPage />} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute roles={["CUSTOMER"]} />}>

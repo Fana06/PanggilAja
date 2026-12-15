@@ -7,6 +7,9 @@ export default function AdminServicesPage() {
   const [addons, setAddons] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [createServiceOpen, setCreateServiceOpen] = useState(false);
+  const [createAddonOpen, setCreateAddonOpen] = useState(false);
   const { feedback, success, error, clearFeedback } = useFeedback();
 
   const load = async () => {
@@ -16,55 +19,168 @@ export default function AdminServicesPage() {
   };
   useEffect(() => { load().catch((err) => error(err.message)).finally(() => setLoading(false)); }, []);
 
-  const updateService = async (service, field, value) => {
+  const updateService = async (service, body) => {
     setSavingId(service.id); clearFeedback();
     try {
-      const result = await api(`/services/${service.id}`, { method: "PATCH", body: { [field]: value } });
+      const result = await api(`/services/${service.id}`, { method: "PATCH", body });
       success(result.message);
       await load();
     } catch (err) { error(err.message); }
     finally { setSavingId(null); }
   };
-  const updateAddon = async (addon, field, value) => {
+  const updateAddon = async (addon, body) => {
     setSavingId(addon.id); clearFeedback();
     try {
-      const result = await api(`/services/addons/${addon.id}`, { method: "PATCH", body: { [field]: value } });
+      const result = await api(`/services/addons/${addon.id}`, { method: "PATCH", body });
       success(result.message);
       await load();
     } catch (err) { error(err.message); }
     finally { setSavingId(null); }
+  };
+  const submitService = async (event, service) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const values = {
+      title: data.get("title"),
+      description: data.get("description"),
+      scope: data.get("scope"),
+      checklist: data.get("checklist").split("\n").map((line) => line.trim()).filter(Boolean),
+      basePrice: Number(data.get("basePrice")),
+      areaRate: Number(data.get("areaRate")),
+      roundingIncrement: Number(data.get("roundingIncrement")),
+      estimatedMinutes: Number(data.get("estimatedMinutes"))
+    };
+    const changes = Object.fromEntries(Object.entries(values).filter(([field, value]) =>
+      JSON.stringify(value) !== JSON.stringify(field === "checklist" ? service.checklist || [] : service[field])
+    ));
+    if (Object.keys(changes).length) await updateService(service, changes);
+  };
+  const submitAddon = async (event, addon) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    await updateAddon(addon, {
+      name: data.get("name"),
+      description: data.get("description"),
+      unitPrice: Number(data.get("unitPrice")),
+      unitQuantity: Number(data.get("unitQuantity")),
+      additionalPrice: Number(data.get("additionalPrice")),
+      additionalQuantity: Number(data.get("additionalQuantity")),
+      conditions: data.get("conditions").split("\n").map((line) => line.trim()).filter(Boolean)
+    });
+  };
+  const create = async (event, kind) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const body = kind === "service"
+      ? {
+          title: data.get("title"),
+          description: data.get("description"),
+          scope: data.get("scope"),
+          checklist: data.get("checklist").split("\n").map((line) => line.trim()).filter(Boolean),
+          basePrice: Number(data.get("basePrice")),
+          areaRate: Number(data.get("areaRate")),
+          roundingIncrement: Number(data.get("roundingIncrement")),
+          estimatedMinutes: Number(data.get("estimatedMinutes"))
+        }
+      : {
+          key: data.get("key"),
+          name: data.get("name"),
+          description: data.get("description"),
+          unitPrice: Number(data.get("unitPrice")),
+          unitQuantity: Number(data.get("unitQuantity")),
+          additionalPrice: Number(data.get("additionalPrice")),
+          additionalQuantity: Number(data.get("additionalQuantity")),
+          conditions: data.get("conditions").split("\n").map((line) => line.trim()).filter(Boolean)
+        };
+    setCreating(true); clearFeedback();
+    try {
+      const result = await api(kind === "service" ? "/services" : "/services/addons", { method: "POST", body });
+      success(result.message);
+      form.reset();
+      if (kind === "service") setCreateServiceOpen(false);
+      else setCreateAddonOpen(false);
+      await load();
+    } catch (err) { error(err.message); }
+    finally { setCreating(false); }
   };
 
   if (loading) return <Loading />;
   return <>
-    <PageHeading eyebrow="LAYANAN PLATFORM" title="Layanan & Tarif" description="Kelola konfigurasi bersih kamar kos, checklist, dan add-on secara terpusat." />
+    <PageHeading eyebrow="LAYANAN PLATFORM" title="Layanan & Tarif" description="Kelola layanan, tarif, checklist, dan add-on secara terpusat." action={<Button variant="secondary" onClick={() => setCreateServiceOpen((open) => !open)}>Tambah Layanan</Button>} />
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
+    {createServiceOpen && <form className="panel form-stack" onSubmit={(event) => create(event, "service")}>
+      <div className="panel-heading"><div><h2>Layanan baru</h2><p>Isi informasi dan tarif layanan yang akan ditampilkan ke customer.</p></div></div>
+      <label className="field-label">Nama layanan<input name="title" minLength={3} maxLength={100} required /></label>
+      <label className="field-label">Deskripsi<textarea name="description" minLength={10} maxLength={1200} rows={3} required /></label>
+      <label className="field-label">Ruang lingkup<textarea name="scope" minLength={10} maxLength={1200} rows={3} required /></label>
+      <div className="form-grid-three">
+        <label className="field-label">Harga dasar (Rp)<input name="basePrice" type="number" min="0" max="100000000" defaultValue="12500" required /></label>
+        <label className="field-label">Tarif per m² (Rp)<input name="areaRate" type="number" min="0" max="100000000" defaultValue="2500" required /></label>
+        <label className="field-label">Pembulatan (Rp)<input name="roundingIncrement" type="number" min="1" max="100000000" defaultValue="500" required /></label>
+      </div>
+      <label className="field-label">Checklist (satu item per baris)<textarea name="checklist" minLength={2} rows={4} required /></label>
+      <label className="field-label">Estimasi durasi (menit)<input name="estimatedMinutes" type="number" min="15" max="1440" defaultValue="60" required /></label>
+      <div className="form-actions"><Button type="submit" loading={creating}>Simpan Layanan</Button></div>
+    </form>}
     {services.map((service) => <section className="panel" key={service.id} style={{ marginBottom: 16 }}>
       <div className="panel-heading">
         <div><h2>{service.title}</h2><p>{service.description}</p></div>
         <StatusBadge status={service.isActive ? "ACTIVE" : "SUSPENDED"} />
       </div>
-      <div className="form-grid-three">
-        <label className="field-label">Harga dasar (Rp)<input type="number" defaultValue={service.basePrice} onBlur={(event) => updateService(service, "basePrice", Number(event.target.value))} /></label>
-        <label className="field-label">Tarif per m² (Rp)<input type="number" defaultValue={service.areaRate} onBlur={(event) => updateService(service, "areaRate", Number(event.target.value))} /></label>
-        <label className="field-label">Pembulatan (Rp)<input type="number" defaultValue={service.roundingIncrement} onBlur={(event) => updateService(service, "roundingIncrement", Number(event.target.value))} /></label>
-      </div>
-      <label className="field-label">Checklist kebersihan<textarea defaultValue={(service.checklist || []).join("\n")} rows={5} onBlur={(event) => updateService(service, "checklist", event.target.value.split("\n").map((line) => line.trim()).filter(Boolean))} /></label>
-      <div className="form-actions">
-        <Button variant="secondary" disabled={savingId === service.id} onClick={() => updateService(service, "isActive", !service.isActive)}>{service.isActive ? "Nonaktifkan" : "Aktifkan"} layanan</Button>
-      </div>
+      <form className="form-stack" onSubmit={(event) => submitService(event, service)}>
+        <label className="field-label">Nama layanan<input name="title" defaultValue={service.title} minLength={3} maxLength={100} required /></label>
+        <label className="field-label">Deskripsi<textarea name="description" defaultValue={service.description} minLength={10} maxLength={1200} rows={3} required /></label>
+        <label className="field-label">Ruang lingkup<textarea name="scope" defaultValue={service.scope} minLength={10} maxLength={1200} rows={3} /></label>
+        <div className="form-grid-three">
+          <label className="field-label">Harga dasar (Rp)<input name="basePrice" type="number" min="0" max="100000000" defaultValue={service.basePrice} required /></label>
+          <label className="field-label">Tarif per m² (Rp)<input name="areaRate" type="number" min="0" max="100000000" defaultValue={service.areaRate} required /></label>
+          <label className="field-label">Pembulatan (Rp)<input name="roundingIncrement" type="number" min="1" max="100000000" defaultValue={service.roundingIncrement} required /></label>
+        </div>
+        <label className="field-label">Checklist (satu item per baris)<textarea name="checklist" defaultValue={(service.checklist || []).join("\n")} rows={5} /></label>
+        <label className="field-label">Estimasi durasi (menit)<input name="estimatedMinutes" type="number" min="15" max="1440" defaultValue={service.estimatedMinutes} required /></label>
+        <div className="form-actions">
+          <Button type="submit" loading={savingId === service.id}>Simpan Perubahan</Button>
+          <Button variant="secondary" disabled={savingId === service.id} onClick={() => updateService(service, { isActive: !service.isActive })}>{service.isActive ? "Nonaktifkan" : "Aktifkan"} layanan</Button>
+        </div>
+      </form>
     </section>)}
     <section className="panel">
-      <div className="panel-heading"><div><h2>Add-on</h2><p>Harga dan kuantitas yang dapat dipilih customer.</p></div></div>
+      <div className="panel-heading"><div><h2>Add-on</h2><p>Harga dan kuantitas yang dapat dipilih customer.</p></div><Button variant="secondary" onClick={() => setCreateAddonOpen((open) => !open)}>Tambah Add-on</Button></div>
+      {createAddonOpen && <form className="form-stack" onSubmit={(event) => create(event, "addon")}>
+        <div className="form-grid-two">
+          <label className="field-label">Kunci (huruf kecil dan tanda hubung)<input name="key" pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={80} required /></label>
+          <label className="field-label">Nama add-on<input name="name" minLength={3} maxLength={100} required /></label>
+        </div>
+        <label className="field-label">Deskripsi<textarea name="description" minLength={5} maxLength={1200} rows={2} required /></label>
+        <div className="form-grid-two">
+          <label className="field-label">Harga awal (Rp)<input name="unitPrice" type="number" min="0" max="100000000" required /></label>
+          <label className="field-label">Kuantitas awal<input name="unitQuantity" type="number" min="1" max="1000" defaultValue="1" required /></label>
+          <label className="field-label">Harga per tambahan (Rp)<input name="additionalPrice" type="number" min="0" max="100000000" defaultValue="0" required /></label>
+          <label className="field-label">Jumlah per tambahan<input name="additionalQuantity" type="number" min="0" max="1000" defaultValue="0" required /></label>
+        </div>
+        <label className="field-label">Ketentuan (opsional, satu per baris)<textarea name="conditions" rows={2} /></label>
+        <div className="form-actions"><Button type="submit" loading={creating}>Simpan Add-on</Button></div>
+      </form>}
       {addons.length === 0 ? <p className="notification-empty">Belum ada konfigurasi add-on.</p> : <div className="booking-list">
         {addons.map((addon) => <article className="booking-card" key={addon.id} style={{ padding: 16 }}>
           <div className="booking-card-heading"><div><h3>{addon.name}</h3><p>{addon.description}</p></div><StatusBadge status={addon.isActive ? "ACTIVE" : "SUSPENDED"} /></div>
-          <div className="form-grid-three">
-            <label className="field-label">Harga dasar<input type="number" defaultValue={addon.unitPrice} onBlur={(event) => updateAddon(addon, "unitPrice", Number(event.target.value))} /></label>
-            <label className="field-label">Kuantitas pertama<input type="number" defaultValue={addon.unitQuantity} onBlur={(event) => updateAddon(addon, "unitQuantity", Number(event.target.value))} /></label>
-            <label className="field-label">Status<Button variant="secondary" disabled={savingId === addon.id} onClick={() => updateAddon(addon, "isActive", !addon.isActive)}>{addon.isActive ? "Nonaktifkan" : "Aktifkan"}</Button></label>
-          </div>
-          <p><strong>{formatCurrency(addon.unitPrice)} / {addon.unitQuantity} unit</strong></p>
+          <form className="form-stack" onSubmit={(event) => submitAddon(event, addon)}>
+            <label className="field-label">Nama add-on<input name="name" defaultValue={addon.name} minLength={3} maxLength={100} required /></label>
+            <label className="field-label">Deskripsi<textarea name="description" defaultValue={addon.description} minLength={5} maxLength={1200} rows={2} required /></label>
+            <div className="form-grid-two">
+              <label className="field-label">Harga awal (Rp)<input name="unitPrice" type="number" min="0" max="100000000" defaultValue={addon.unitPrice} required /></label>
+              <label className="field-label">Kuantitas awal<input name="unitQuantity" type="number" min="1" max="1000" defaultValue={addon.unitQuantity} required /></label>
+              <label className="field-label">Harga per tambahan (Rp)<input name="additionalPrice" type="number" min="0" max="100000000" defaultValue={addon.additionalPrice} required /></label>
+              <label className="field-label">Jumlah per tambahan<input name="additionalQuantity" type="number" min="0" max="1000" defaultValue={addon.additionalQuantity} required /></label>
+            </div>
+            <label className="field-label">Ketentuan<textarea name="conditions" defaultValue={(addon.conditions || []).join("\n")} rows={2} /></label>
+            <p><strong>{formatCurrency(addon.unitPrice)} / {addon.unitQuantity} unit</strong></p>
+            <div className="form-actions">
+              <Button type="submit" loading={savingId === addon.id}>Simpan Perubahan</Button>
+              <Button variant="secondary" disabled={savingId === addon.id} onClick={() => updateAddon(addon, { isActive: !addon.isActive })}>{addon.isActive ? "Nonaktifkan" : "Aktifkan"}</Button>
+            </div>
+          </form>
         </article>)}
       </div>}
     </section>

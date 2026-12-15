@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { api, formatCurrency, formatDate } from "../../services/api";
 import { Alert, bookingStatusFilters, Button, ConfirmDialog, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
 import PhotoPicker from "../../components/PhotoPicker";
 
 export default function MitraBookingsPage() {
+  const location = useLocation();
+  const isSchedule = location.pathname === "/mitra/schedule";
   const [bookings, setBookings] = useState([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedFilter = searchParams.get("status") || "";
@@ -44,12 +46,15 @@ export default function MitraBookingsPage() {
     } catch (err) { error(err.message); }
     finally { setBusyId(null); }
   };
-  const filtered = filter ? bookings.filter((booking) => booking.status === filter) : bookings;
+  const filtered = isSchedule
+    ? bookings.filter((booking) => ["ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION"].includes(booking.status))
+      .sort((a, b) => new Date(a.scheduledAt || 8640000000000000) - new Date(b.scheduledAt || 8640000000000000))
+    : filter ? bookings.filter((booking) => booking.status === filter) : bookings;
   return <>
-    <PageHeading eyebrow="PENGELOLAAN PESANAN" title="Pesanan masuk" description="Tanggapi pesanan customer dan perbarui progres pekerjaan secara bertahap." />
+    <PageHeading eyebrow={isSchedule ? "JADWAL KERJA" : "PENGELOLAAN PESANAN"} title={isSchedule ? "Jadwal kerja" : "Pesanan masuk"} description={isSchedule ? "Lihat pesanan yang telah diterima dan pekerjaan yang sedang berjalan." : "Tanggapi pesanan customer dan perbarui progres pekerjaan secara bertahap."} />
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
-    <div className="filter-tabs compact" aria-label="Filter status pesanan">{bookingStatusFilters.map(({ status, label }) => <button type="button" aria-pressed={filter === status} className={filter === status ? "active" : ""} key={status || "ALL"} onClick={() => setSearchParams(status ? { status } : {})}>{label}</button>)}</div>
-    {loading ? <Loading /> : filtered.length === 0 ? <div className="panel"><div className="empty-state"><div className="empty-icon">▤</div><h3>Tidak ada pesanan</h3><p>Pesanan dari customer akan tampil pada halaman ini.</p></div></div> : <div className="booking-list">
+    {!isSchedule && <div className="filter-tabs compact" aria-label="Filter status pesanan">{bookingStatusFilters.map(({ status, label }) => <button type="button" aria-pressed={filter === status} className={filter === status ? "active" : ""} key={status || "ALL"} onClick={() => setSearchParams(status ? { status } : {})}>{label}</button>)}</div>}
+    {loading ? <Loading /> : filtered.length === 0 ? <div className="panel"><div className="empty-state"><div className="empty-icon">▤</div><h3>Tidak ada pesanan</h3><p>{isSchedule ? "Pesanan yang diterima atau sedang dikerjakan akan tampil di sini." : "Pesanan dari customer akan tampil pada halaman ini."}</p></div></div> : <div className="booking-list">
       {filtered.map((booking) => <article className="panel booking-card" key={booking.id}>
         <div className="booking-main">
           <div className="booking-card-heading"><div><h2>{booking.service?.title}</h2></div><StatusBadge status={booking.status} /></div>
@@ -62,18 +67,18 @@ export default function MitraBookingsPage() {
           {booking.status === "PENDING" && <div className="booking-actions"><Button onClick={() => act(booking, "mitra-action", { action: "ACCEPT" })} loading={busyId === booking.id} loadingLabel="Memproses pesanan...">Terima Pesanan</Button><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setRejectingBooking(booking)}>Tolak Pesanan</Button></div>}
           {booking.status === "ACCEPTED" && <div className="booking-actions"><Button onClick={() => act(booking, "mitra-status", { status: "IN_PROGRESS" })} loading={busyId === booking.id} loadingLabel="Memulai pekerjaan...">Mulai Pekerjaan</Button></div>}
           {booking.status === "IN_PROGRESS" && <section className="completion-evidence-form">
-            <PhotoPicker
-              id={`completion-photos-${booking.id}`}
-              label="Foto bukti pekerjaan"
-              files={evidenceFiles[booking.id] || []}
-              onChange={(files) => setEvidenceFiles((current) => ({ ...current, [booking.id]: files }))}
-              onError={(message) => message ? error(message) : clearFeedback()}
-              maxFiles={Math.max(0, 5 - (booking.photos?.filter((photo) => photo.photoType === "COMPLETION").length || 0))}
-              disabled={busyId === booking.id}
-            />
+            {booking.photoPermission ? <PhotoPicker
+                id={`completion-photos-${booking.id}`}
+                label="Foto bukti pekerjaan"
+                files={evidenceFiles[booking.id] || []}
+                onChange={(files) => setEvidenceFiles((current) => ({ ...current, [booking.id]: files }))}
+                onError={(message) => message ? error(message) : clearFeedback()}
+                maxFiles={Math.max(0, 5 - (booking.photos?.filter((photo) => photo.photoType === "COMPLETION").length || 0))}
+                disabled={busyId === booking.id}
+              /> : <div className="inline-note"><span>ⓘ</span> Customer tidak memberikan izin foto. Pekerjaan dapat diajukan selesai tanpa foto bukti.</div>}
             <div className="booking-actions">
-              <Button variant="secondary" onClick={() => uploadEvidence(booking)} loading={busyId === booking.id} loadingLabel="Mengunggah foto...">Unggah Foto Bukti</Button>
-              <Button onClick={() => act(booking, "mitra-status", { status: "AWAITING_CONFIRMATION" })} disabled={busyId === booking.id || !(booking.photos || []).some((photo) => photo.photoType === "COMPLETION")} loading={busyId === booking.id} loadingLabel="Mengirim penyelesaian...">Ajukan Penyelesaian ke Customer</Button>
+              {booking.photoPermission && <Button variant="secondary" onClick={() => uploadEvidence(booking)} loading={busyId === booking.id} loadingLabel="Mengunggah foto...">Unggah Foto Bukti</Button>}
+              <Button onClick={() => act(booking, "mitra-status", { status: "AWAITING_CONFIRMATION" })} disabled={busyId === booking.id || (booking.photoPermission && !(booking.photos || []).some((photo) => photo.photoType === "COMPLETION"))} loading={busyId === booking.id} loadingLabel="Mengirim penyelesaian...">Ajukan Penyelesaian ke Customer</Button>
             </div>
           </section>}
           {booking.status === "AWAITING_CONFIRMATION" && <div className="inline-note"><span>◷</span> Menunggu customer mengonfirmasi pekerjaan selesai.</div>}

@@ -103,7 +103,7 @@ export default function CustomerOverview() {
         <p>{service.description}</p>
         <div className="service-provider">
           <span className="provider-avatar">{service.mitraName?.charAt(0) || "M"}</span>
-          <div><strong>{service.mitraName}</strong><small>{service.mitraCity || service.serviceArea || "Area layanan belum dicantumkan"}</small></div>
+          <div><strong>{service.mitraName || "Mitra ditentukan setelah pemesanan"}</strong><small>{service.mitraCity || service.serviceArea || "Mitra tersedia di area Anda"}</small></div>
         </div>
         <div className="customer-service-bottom">
           <div><strong>{formatCurrency(service.price)}</strong><small>Estimasi {service.estimatedMinutes} menit</small></div>

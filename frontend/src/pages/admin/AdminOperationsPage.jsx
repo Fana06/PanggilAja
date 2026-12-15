@@ -21,6 +21,10 @@ export default function AdminOperationsPage() {
   useEffect(() => { load(tab); }, [tab]);
 
   const decide = async (id, decision) => {
+    if (decision === "REJECT" && (reason[id] || "").trim().length < 5) {
+      error(tab === "payments" ? "Alasan penolakan bukti pembayaran minimal 5 karakter." : "Alasan penolakan pencairan minimal 5 karakter.");
+      return;
+    }
     setBusyId(id); clearFeedback();
     try {
       const path = tab === "payments"
@@ -52,7 +56,7 @@ export default function AdminOperationsPage() {
           {tab === "payments" && <>
             <div className="booking-card-heading"><div><h2>{item.booking?.service?.title || "Pesanan"}</h2><p>{item.booking?.customer?.name}</p></div><StatusBadge status={item.status} /></div>
             <div className="booking-detail-grid"><div><small>Dibuat</small><strong>{formatDate(item.createdAt, true)}</strong></div><div><small>File</small><strong>{item.originalName}</strong></div></div>
-            {item.status === "PENDING" && <><label className="field-label">Alasan penolakan <span className="field-optional">(wajib jika ditolak)</span><textarea rows={2} value={reason[item.bookingId] || ""} onChange={(event) => setReason((current) => ({ ...current, [item.bookingId]: event.target.value }))} /></label><div className="booking-actions"><a className="button button-secondary" href={item.url} target="_blank" rel="noreferrer">Lihat Bukti</a><Button onClick={() => decide(item.bookingId, "VERIFY")} loading={busyId === item.id}>Verifikasi</Button><Button variant="danger-outline" onClick={() => decide(item.bookingId, "REJECT")} disabled={busyId === item.id}>Tolak</Button></div></>}
+            {item.status === "PENDING" && <><label className="field-label">Alasan penolakan <span className="field-optional">(wajib jika ditolak)</span><textarea rows={2} value={reason[item.bookingId] || ""} onChange={(event) => setReason((current) => ({ ...current, [item.bookingId]: event.target.value }))} /></label><div className="booking-actions"><a className="button button-secondary" href={item.url} target="_blank" rel="noreferrer">Lihat Bukti</a><Button onClick={() => decide(item.bookingId, "VERIFY")} loading={busyId === item.bookingId}>Verifikasi</Button><Button variant="danger-outline" onClick={() => decide(item.bookingId, "REJECT")} disabled={busyId === item.bookingId}>Tolak</Button></div></>}
           </>}
           {tab === "claims" && <>
             <div className="booking-card-heading"><div><h2>{item.code}</h2><p>{item.type} · {item.customer?.name}</p></div><StatusBadge status={item.status} /></div>
