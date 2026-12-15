@@ -233,9 +233,9 @@ router.patch("/payments/:bookingId/decision", asyncHandler(async (req, res) => {
   }
   const proof = await prisma.paymentProof.findUnique({ where: { bookingId: req.params.bookingId } });
   if (!proof) return res.status(404).json({ message: "Bukti pembayaran tidak ditemukan." });
-  if (proof.status === "VERIFIED") return res.status(409).json({ message: "Bukti pembayaran sudah diverifikasi." });
-  const updated = await prisma.paymentProof.update({
-    where: { id: proof.id },
+  if (proof.status !== "PENDING") return res.status(409).json({ message: "Bukti pembayaran sudah diproses atau menunggu unggahan baru." });
+  const updateResult = await prisma.paymentProof.updateMany({
+    where: { id: proof.id, status: "PENDING" },
     data: {
       status: input.decision === "VERIFY" ? "VERIFIED" : "REJECTED",
       rejectionReason: input.decision === "REJECT" ? input.reason : null,
@@ -243,6 +243,8 @@ router.patch("/payments/:bookingId/decision", asyncHandler(async (req, res) => {
       verifiedAt: new Date()
     }
   });
+  if (updateResult.count !== 1) return res.status(409).json({ message: "Bukti pembayaran sudah diproses." });
+  const updated = await prisma.paymentProof.findUnique({ where: { id: proof.id } });
   await writeAudit({ actorId: req.user.id, action: `PAYMENT_${updated.status}`, entityType: "PaymentProof", entityId: proof.id });
   res.json({ payment: updated, message: input.decision === "VERIFY" ? "Pembayaran diverifikasi." : "Bukti pembayaran ditolak." });
 }));
@@ -264,7 +266,13 @@ router.patch("/claims/:id/decision", asyncHandler(async (req, res) => {
   const claim = await prisma.claim.findUnique({ where: { id: req.params.id } });
   if (!claim) return res.status(404).json({ message: "Klaim tidak ditemukan." });
   const status = input.decision === "RESOLVE" ? "RESOLVED" : input.decision === "APPEAL" ? "APPEAL" : "CANCELLED";
-  const updated = await prisma.claim.update({ where: { id: claim.id }, data: { status, resolution: input.resolution } });
+  if (claim.status !== "OPEN") return res.status(409).json({ message: "Klaim sudah diproses." });
+  const updateResult = await prisma.claim.updateMany({
+    where: { id: claim.id, status: "OPEN" },
+    data: { status, resolution: input.resolution }
+  });
+  if (updateResult.count !== 1) return res.status(409).json({ message: "Klaim sudah diproses." });
+  const updated = await prisma.claim.findUnique({ where: { id: claim.id } });
   await writeAudit({ actorId: req.user.id, action: `CLAIM_${status}`, entityType: "Claim", entityId: claim.id, details: claim.code });
   res.json({ claim: updated, message: "Keputusan klaim berhasil disimpan." });
 }));
@@ -290,6 +298,19 @@ router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
   if (!withdrawal) return res.status(404).json({ message: "Permintaan pencairan tidak ditemukan." });
   if (!["PENDING"].includes(withdrawal.status)) return res.status(409).json({ message: "Permintaan pencairan sudah diproses." });
   const updated = await prisma.$transaction(async (tx) => {
+    const updatedCount = await tx.mitraWithdrawal.updateMany({
+      where: { id: withdrawal.id, status: "PENDING" },
+      data: {
+        status: input.decision === "PAID" ? "PAID" : "REJECTED",
+        rejectionReason: input.decision === "REJECT" ? input.reason : null,
+        processedAt: new Date()
+      }
+    });
+    if (updatedCount.count !== 1) {
+      const error = new Error("Permintaan pencairan sudah diproses.");
+      error.status = 409;
+      throw error;
+    }
     if (input.decision === "PAID") {
       await tx.$queryRaw`SELECT "id" FROM "mitra_wallets" WHERE "id" = ${withdrawal.walletId}::uuid FOR UPDATE`;
       const lockedWallet = await tx.mitraWallet.findUnique({ where: { id: withdrawal.walletId }, select: { balance: true } });
@@ -303,10 +324,7 @@ router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
         data: { walletId: withdrawal.walletId, type: "WITHDRAWAL", amount: -toNumber(withdrawal.amount), description: "Pencairan saldo Mitra diproses." }
       });
     }
-    return tx.mitraWithdrawal.update({
-      where: { id: withdrawal.id },
-      data: { status: input.decision === "PAID" ? "PAID" : "REJECTED", rejectionReason: input.decision === "REJECT" ? input.reason : null, processedAt: new Date() }
-    });
+    return tx.mitraWithdrawal.findUnique({ where: { id: withdrawal.id } });
   });
   await writeAudit({ actorId: req.user.id, action: `WITHDRAWAL_${updated.status}`, entityType: "MitraWithdrawal", entityId: withdrawal.id });
   res.json({ withdrawal: updated, message: input.decision === "PAID" ? "Pencairan ditandai selesai." : "Permintaan pencairan ditolak." });
@@ -314,8 +332,10 @@ router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
 
 router.patch("/bookings/:id/assign", asyncHandler(async (req, res) => {
   const input = z.object({ mitraId: z.uuid(), note: z.string().trim().max(500).optional() }).parse(req.body);
-  const booking = await prisma.booking.findUnique({ where: { id: req.params.id } });
+  const booking = await prisma.booking.findUnique({ where: { id: req.params.id }, include: { payment: true } });
   if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+  if (booking.status !== "PENDING") return res.status(409).json({ message: "Mitra hanya dapat ditugaskan pada pesanan yang masih menunggu." });
+  if (booking.payment?.status !== "VERIFIED") return res.status(409).json({ message: "Verifikasi pembayaran sebelum menugaskan Mitra." });
   const mitra = await prisma.user.findUnique({
     where: { id: input.mitraId },
     include: { mitraProfile: true }
@@ -326,6 +346,16 @@ router.patch("/bookings/:id/assign", asyncHandler(async (req, res) => {
     return res.status(409).json({ message: "Mitra harus aktif dan telah disetujui untuk penugasan kebersihan." });
   }
   const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${booking.id}::uuid FOR UPDATE`;
+    const currentBooking = await tx.booking.findUnique({
+      where: { id: booking.id },
+      select: { status: true, payment: { select: { status: true } } }
+    });
+    if (currentBooking?.status !== "PENDING" || currentBooking.payment?.status !== "VERIFIED") {
+      const error = new Error("Pesanan harus tetap menunggu dan pembayaran sudah diverifikasi sebelum Mitra ditugaskan.");
+      error.status = 409;
+      throw error;
+    }
     await tx.booking.update({ where: { id: booking.id }, data: { mitraId: mitra.id } });
     await tx.bookingStatusHistory.create({
       data: { bookingId: booking.id, status: booking.status, changedById: req.user.id, note: input.note || "Mitra ditugaskan secara manual oleh Admin." }

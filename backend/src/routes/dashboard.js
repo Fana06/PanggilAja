@@ -55,19 +55,24 @@ router.post("/wallet/withdraw", authenticate, requireActiveAccount, asyncHandler
   if (req.user.role !== "MITRA") return res.status(403).json({ message: "Hanya Mitra yang dapat mengajukan pencairan." });
   const input = z.object({ amount: z.coerce.number().positive().max(100000000) }).parse(req.body);
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const [wallet, todayPaidOrPending] = await Promise.all([
-    prisma.mitraWallet.findUnique({ where: { mitraId: req.user.id } }),
-    prisma.mitraWithdrawal.count({ where: { mitraId: req.user.id, status: { in: ["PENDING", "PAID"] }, createdAt: { gte: today } } })
-  ]);
-  if (todayPaidOrPending > 0) return res.status(409).json({ message: "Mitra hanya dapat mengajukan pencairan satu kali per hari." });
-  const balance = toNumber(wallet?.balance) || 0;
-  if (input.amount > balance) return res.status(409).json({ message: "Jumlah pencairan melebihi saldo tersedia." });
+  today.setUTCHours(0, 0, 0, 0);
   const result = await prisma.$transaction(async (tx) => {
-    const currentWallet = wallet
-      ? await tx.mitraWallet.findUnique({ where: { mitraId: req.user.id } })
-      : await tx.mitraWallet.create({ data: { mitraId: req.user.id, balance: 0 } });
-    if (!currentWallet || toNumber(currentWallet.balance) + 1e-9 < input.amount) {
+    const currentWallet = await tx.mitraWallet.upsert({
+      where: { mitraId: req.user.id },
+      create: { mitraId: req.user.id, balance: 0 },
+      update: {}
+    });
+    await tx.$queryRaw`SELECT "id" FROM "mitra_wallets" WHERE "id" = ${currentWallet.id}::uuid FOR UPDATE`;
+    const todayPaidOrPending = await tx.mitraWithdrawal.count({
+      where: { mitraId: req.user.id, status: { in: ["PENDING", "PAID"] }, createdAt: { gte: today } }
+    });
+    if (todayPaidOrPending > 0) {
+      const error = new Error("Mitra hanya dapat mengajukan pencairan satu kali per hari.");
+      error.status = 409;
+      throw error;
+    }
+    const lockedWallet = await tx.mitraWallet.findUnique({ where: { id: currentWallet.id }, select: { balance: true } });
+    if (!lockedWallet || toNumber(lockedWallet.balance) + 1e-9 < input.amount) {
       const error = new Error("Jumlah pencairan melebihi saldo tersedia.");
       error.status = 409;
       throw error;

@@ -4,34 +4,34 @@ import { prisma } from "../config/prisma.js";
 import { authenticate, authorize, requireActiveAccount } from "../middleware/auth.js";
 import { asyncHandler, toNumber } from "../utils/http.js";
 import { writeAudit } from "../utils/audit.js";
+import { calculateBaseTariff, roundTransportationFee } from "../utils/pricing.js";
+import { cleaningTitleKeywords, isCleaningServiceTitle } from "../utils/cleaningScope.js";
 
 const router = Router();
 
-export function roundTransportationFee(distanceKm) {
-  if (distanceKm <= 2) return 0;
-  const beyond = distanceKm - 2;
-  const rounded = beyond - Math.floor(beyond) >= 0.5
-    ? Math.ceil(beyond)
-    : Math.floor(beyond);
-  return rounded * 2000;
-}
-
-export function calculateBaseTariff(area, basePrice = 12500, areaRate = 2500, increment = 500) {
-  const raw = basePrice + (areaRate * area);
-  return Math.ceil(raw / increment) * increment;
-}
+export { calculateBaseTariff, roundTransportationFee };
+const cleaningServiceFilter = () => ({
+  category: { is: { slug: "kebersihan" } },
+  OR: cleaningTitleKeywords.map((keyword) => ({
+    title: { contains: keyword, mode: "insensitive" }
+  }))
+});
 
 const decimalNumber = z.coerce.number().min(0).max(100000000);
 const serviceInput = z.object({
-  title: z.literal("Bersih Kamar Kos"),
+  title: z.string().trim().min(3).max(100),
   description: z.string().trim().min(10).max(1200),
   scope: z.string().trim().min(10).max(1200),
   checklist: z.array(z.string().trim().min(2).max(200)).min(1).max(30),
   basePrice: decimalNumber.optional(),
   areaRate: decimalNumber.optional(),
-  roundingIncrement: decimalNumber.optional(),
+  roundingIncrement: decimalNumber.min(1).optional(),
   estimatedMinutes: z.coerce.number().int().min(15).max(1440).optional(),
   isActive: z.boolean().optional()
+}).superRefine((input, context) => {
+  if (input.title && !isCleaningServiceTitle(input.title)) {
+    context.addIssue({ code: "custom", path: ["title"], message: "Nama layanan harus terkait pekerjaan kebersihan." });
+  }
 });
 
 async function getCleaningCategory() {
@@ -62,7 +62,7 @@ router.get("/", asyncHandler(async (req, res) => {
   const services = await prisma.service.findMany({
     where: {
       isActive: true,
-      category: { is: { slug: "kebersihan" } },
+      ...cleaningServiceFilter(),
       ...(q ? {
         OR: [
           { title: { contains: q, mode: "insensitive" } },
@@ -87,7 +87,11 @@ router.get("/", asyncHandler(async (req, res) => {
 
 router.get("/admin", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
   const [services, addons] = await Promise.all([
-    prisma.service.findMany({ include: { category: true }, orderBy: { createdAt: "desc" } }),
+    prisma.service.findMany({
+      where: cleaningServiceFilter(),
+      include: { category: true },
+      orderBy: { createdAt: "desc" }
+    }),
     prisma.serviceAddon.findMany({ orderBy: { createdAt: "asc" } })
   ]);
   res.json({
@@ -114,6 +118,29 @@ router.patch("/addons/:id", authenticate, authorize("ADMIN"), requireActiveAccou
   res.json({ addon: { ...addon, unitPrice: toNumber(addon.unitPrice), additionalPrice: toNumber(addon.additionalPrice) }, message: "Konfigurasi add-on berhasil diperbarui." });
 }));
 
+router.post("/addons", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const input = z.object({
+    key: z.string().trim().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+    name: z.string().trim().min(3).max(100),
+    description: z.string().trim().min(5).max(1200),
+    isActive: z.boolean().optional(),
+    unitQuantity: z.coerce.number().int().min(1).max(1000).default(1),
+    unitPrice: decimalNumber,
+    additionalQuantity: z.coerce.number().int().min(0).max(1000).default(0),
+    additionalPrice: decimalNumber.default(0),
+    conditions: z.array(z.string().trim().min(2).max(200)).max(20).default([])
+  }).parse(req.body);
+  if (await prisma.serviceAddon.findUnique({ where: { key: input.key } })) {
+    return res.status(409).json({ message: "Kunci add-on sudah digunakan." });
+  }
+  const addon = await prisma.serviceAddon.create({ data: input });
+  await writeAudit({ actorId: req.user.id, action: "ADDON_CREATED", entityType: "ServiceAddon", entityId: addon.id });
+  res.status(201).json({
+    addon: { ...addon, unitPrice: toNumber(addon.unitPrice), additionalPrice: toNumber(addon.additionalPrice) },
+    message: "Add-on berhasil dibuat."
+  });
+}));
+
 router.post("/", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
   const input = serviceInput.parse(req.body);
   const category = await getCleaningCategory();
@@ -122,7 +149,7 @@ router.post("/", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHa
   const roundingIncrement = input.roundingIncrement ?? 500;
   const service = await prisma.service.create({
     data: {
-      title: "Bersih Kamar Kos",
+      title: input.title,
       description: input.description,
       scope: input.scope,
       checklist: input.checklist,
@@ -142,14 +169,16 @@ router.post("/", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHa
 
 router.patch("/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
   const input = serviceInput.partial().parse(req.body);
-  const existing = await prisma.service.findUnique({ where: { id: req.params.id } });
+  const existing = await prisma.service.findFirst({
+    where: { id: req.params.id, ...cleaningServiceFilter() }
+  });
   if (!existing) return res.status(404).json({ message: "Konfigurasi layanan tidak ditemukan." });
   const basePrice = input.basePrice ?? toNumber(existing.basePrice);
   const areaRate = input.areaRate ?? toNumber(existing.areaRate);
   const roundingIncrement = input.roundingIncrement ?? toNumber(existing.roundingIncrement);
   const service = await prisma.service.update({
     where: { id: existing.id },
-    data: { ...input, basePrice, areaRate, roundingIncrement, price: basePrice },
+    data: { ...input, title: input.title ?? existing.title, basePrice, areaRate, roundingIncrement, price: basePrice },
     include: { category: true }
   });
   await writeAudit({ actorId: req.user.id, action: "SERVICE_UPDATED", entityType: "Service", entityId: service.id, details: service.title });
@@ -157,7 +186,9 @@ router.patch("/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asy
 }));
 
 router.delete("/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
-  const existing = await prisma.service.findUnique({ where: { id: req.params.id } });
+  const existing = await prisma.service.findFirst({
+    where: { id: req.params.id, ...cleaningServiceFilter() }
+  });
   if (!existing) return res.status(404).json({ message: "Konfigurasi layanan tidak ditemukan." });
   await prisma.service.update({ where: { id: existing.id }, data: { isActive: false } });
   await writeAudit({ actorId: req.user.id, action: "SERVICE_DEACTIVATED", entityType: "Service", entityId: existing.id });
