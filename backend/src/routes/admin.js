@@ -8,6 +8,7 @@ import {
   missingRequiredVerificationDocuments,
   REQUIRED_VERIFICATION_DOCUMENT_TYPES
 } from "../utils/mitraRequirements.js";
+import { mitraIsAvailable, mitraMatchesBooking } from "../utils/bookingMatching.js";
 
 const router = Router();
 router.use(authenticate, authorize("ADMIN"), requireActiveAccount);
@@ -190,6 +191,7 @@ router.get("/bookings", asyncHandler(async (req, res) => {
       service: { include: { category: true } },
       customer: { select: { id: true, name: true, email: true } },
       mitra: { select: { id: true, name: true, email: true, mitraProfile: true } },
+      offers: { include: { mitra: { select: { id: true, name: true, mitraProfile: { select: { businessName: true } } } } } },
       review: { include: { photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } } } },
       photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } },
       payment: true
@@ -224,6 +226,7 @@ router.get("/payments", asyncHandler(async (req, res) => {
 }));
 
 router.patch("/payments/:bookingId/decision", asyncHandler(async (req, res) => {
+  if (!z.uuid().safeParse(req.params.bookingId).success) return res.status(400).json({ message: "ID pesanan tidak valid." });
   const input = z.object({
     decision: z.enum(["VERIFY", "REJECT"]),
     reason: z.string().trim().max(500).optional()
@@ -231,22 +234,78 @@ router.patch("/payments/:bookingId/decision", asyncHandler(async (req, res) => {
   if (input.decision === "REJECT" && (input.reason || "").length < 5) {
     return res.status(400).json({ message: "Alasan penolakan minimal 5 karakter." });
   }
-  const proof = await prisma.paymentProof.findUnique({ where: { bookingId: req.params.bookingId } });
-  if (!proof) return res.status(404).json({ message: "Bukti pembayaran tidak ditemukan." });
-  if (proof.status !== "PENDING") return res.status(409).json({ message: "Bukti pembayaran sudah diproses atau menunggu unggahan baru." });
-  const updateResult = await prisma.paymentProof.updateMany({
-    where: { id: proof.id, status: "PENDING" },
-    data: {
-      status: input.decision === "VERIFY" ? "VERIFIED" : "REJECTED",
-      rejectionReason: input.decision === "REJECT" ? input.reason : null,
-      verifiedById: req.user.id,
-      verifiedAt: new Date()
+  const result = await prisma.$transaction(async (tx) => {
+    if (input.decision === "VERIFY") {
+      await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${req.params.bookingId}::uuid FOR UPDATE`;
     }
+    const proof = await tx.paymentProof.findUnique({
+      where: { bookingId: req.params.bookingId },
+      include: { booking: { select: { id: true, status: true, customerId: true, mitraId: true } } }
+    });
+    if (!proof) {
+      const error = new Error("Bukti pembayaran tidak ditemukan.");
+      error.status = 404;
+      throw error;
+    }
+    if (proof.status !== "PENDING") {
+      const error = new Error("Bukti pembayaran sudah diproses atau menunggu unggahan baru.");
+      error.status = 409;
+      throw error;
+    }
+    if (input.decision === "VERIFY" && !["PENDING", "ACCEPTED"].includes(proof.booking.status)) {
+      const error = new Error("Pembayaran hanya dapat diverifikasi untuk pesanan yang menunggu atau sudah diterima Mitra.");
+      error.status = 409;
+      throw error;
+    }
+    const updateResult = await tx.paymentProof.updateMany({
+      where: { id: proof.id, status: "PENDING" },
+      data: {
+        status: input.decision === "VERIFY" ? "VERIFIED" : "REJECTED",
+        rejectionReason: input.decision === "REJECT" ? input.reason : null,
+        verifiedById: req.user.id,
+        verifiedAt: new Date()
+      }
+    });
+    if (updateResult.count !== 1) {
+      const error = new Error("Bukti pembayaran sudah diproses.");
+      error.status = 409;
+      throw error;
+    }
+
+    if (input.decision === "VERIFY") {
+      await tx.notification.create({
+        data: {
+          userId: proof.booking.customerId,
+          title: "Pembayaran terverifikasi",
+          message: "Admin telah memverifikasi pembayaran. Mitra dapat memulai pekerjaan."
+        }
+      });
+      if (proof.booking.mitraId) {
+        await tx.notification.create({
+          data: {
+            userId: proof.booking.mitraId,
+            title: "Pembayaran terverifikasi",
+            message: "Pembayaran Customer telah diverifikasi. Anda dapat memulai pekerjaan sesuai jadwal."
+          }
+        });
+      }
+    } else {
+      await tx.notification.create({
+        data: {
+          userId: proof.booking.customerId,
+          title: "Bukti pembayaran ditolak",
+          message: `Admin menolak bukti pembayaran. ${input.reason}`
+        }
+      });
+    }
+    const payment = await tx.paymentProof.findUnique({ where: { id: proof.id } });
+    return { payment };
   });
-  if (updateResult.count !== 1) return res.status(409).json({ message: "Bukti pembayaran sudah diproses." });
-  const updated = await prisma.paymentProof.findUnique({ where: { id: proof.id } });
-  await writeAudit({ actorId: req.user.id, action: `PAYMENT_${updated.status}`, entityType: "PaymentProof", entityId: proof.id });
-  res.json({ payment: updated, message: input.decision === "VERIFY" ? "Pembayaran diverifikasi." : "Bukti pembayaran ditolak." });
+  await writeAudit({ actorId: req.user.id, action: `PAYMENT_${result.payment.status}`, entityType: "PaymentProof", entityId: result.payment.id });
+  res.json({
+    payment: result.payment,
+    message: input.decision === "VERIFY" ? "Pembayaran diverifikasi." : "Bukti pembayaran ditolak."
+  });
 }));
 
 router.get("/claims", asyncHandler(async (req, res) => {
@@ -331,11 +390,14 @@ router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
 }));
 
 router.patch("/bookings/:id/assign", asyncHandler(async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID pesanan tidak valid." });
   const input = z.object({ mitraId: z.uuid(), note: z.string().trim().max(500).optional() }).parse(req.body);
-  const booking = await prisma.booking.findUnique({ where: { id: req.params.id }, include: { payment: true } });
+  const booking = await prisma.booking.findUnique({
+    where: { id: req.params.id },
+    include: { service: { select: { estimatedMinutes: true } } }
+  });
   if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
   if (booking.status !== "PENDING") return res.status(409).json({ message: "Mitra hanya dapat ditugaskan pada pesanan yang masih menunggu." });
-  if (booking.payment?.status !== "VERIFIED") return res.status(409).json({ message: "Verifikasi pembayaran sebelum menugaskan Mitra." });
   const mitra = await prisma.user.findUnique({
     where: { id: input.mitraId },
     include: { mitraProfile: true }
@@ -345,27 +407,75 @@ router.patch("/bookings/:id/assign", asyncHandler(async (req, res) => {
     || mitra.mitraProfile?.businessType !== "CLEANING") {
     return res.status(409).json({ message: "Mitra harus aktif dan telah disetujui untuk penugasan kebersihan." });
   }
-  const updated = await prisma.$transaction(async (tx) => {
+  const offer = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${booking.id}::uuid FOR UPDATE`;
     const currentBooking = await tx.booking.findUnique({
       where: { id: booking.id },
-      select: { status: true, payment: { select: { status: true } } }
+      select: {
+        status: true,
+        mitraId: true,
+        serviceCity: true,
+        scheduledAt: true,
+        genderPreference: true
+      }
     });
-    if (currentBooking?.status !== "PENDING" || currentBooking.payment?.status !== "VERIFIED") {
-      const error = new Error("Pesanan harus tetap menunggu dan pembayaran sudah diverifikasi sebelum Mitra ditugaskan.");
+    if (currentBooking?.status !== "PENDING" || currentBooking.mitraId) {
+      const error = new Error("Pesanan harus tetap menunggu dan belum diterima Mitra lain.");
       error.status = 409;
       throw error;
     }
-    await tx.booking.update({ where: { id: booking.id }, data: { mitraId: mitra.id } });
+    const currentMitra = await tx.user.findUnique({
+      where: { id: mitra.id },
+      include: { mitraProfile: true }
+    });
+    if (!currentMitra || currentMitra.role !== "MITRA" || currentMitra.status !== "ACTIVE"
+      || currentMitra.mitraProfile?.verificationStatus !== "APPROVED"
+      || currentMitra.mitraProfile?.businessType !== "CLEANING"
+      || !mitraMatchesBooking(currentMitra.mitraProfile, currentBooking)) {
+      const error = new Error("Mitra tidak memenuhi area layanan atau preferensi Customer.");
+      error.status = 409;
+      throw error;
+    }
+    const busyBookings = await tx.booking.findMany({
+      where: {
+        mitraId: mitra.id,
+        status: { in: ["ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION"] },
+        id: { not: booking.id }
+      },
+      select: { scheduledAt: true, service: { select: { estimatedMinutes: true } } }
+    });
+    if (!mitraIsAvailable(busyBookings, currentBooking.scheduledAt, booking.service.estimatedMinutes)) {
+      const error = new Error("Jadwal Mitra bertabrakan dengan pekerjaan lain.");
+      error.status = 409;
+      throw error;
+    }
+    const existingOffer = await tx.bookingOffer.findUnique({
+      where: { bookingId_mitraId: { bookingId: booking.id, mitraId: mitra.id } }
+    });
+    if (existingOffer?.status === "PENDING") {
+      const error = new Error("Penawaran kepada Mitra ini sudah dikirim.");
+      error.status = 409;
+      throw error;
+    }
+    const newOffer = existingOffer
+      ? await tx.bookingOffer.update({
+          where: { id: existingOffer.id },
+          data: { status: "PENDING", createdAt: new Date(), respondedAt: null }
+        })
+      : await tx.bookingOffer.create({
+          data: { bookingId: booking.id, mitraId: mitra.id }
+        });
+    await tx.booking.update({ where: { id: booking.id }, data: { matchingStatus: "OFFERS_SENT" } });
     await tx.bookingStatusHistory.create({
       data: { bookingId: booking.id, status: booking.status, changedById: req.user.id, note: input.note || "Mitra ditugaskan secara manual oleh Admin." }
     });
     await tx.notification.create({
-      data: { userId: mitra.id, title: "Penugasan pesanan", message: "Admin menugaskan Anda untuk menangani pesanan kebersihan." }
+      data: { userId: mitra.id, title: "Penawaran pekerjaan baru", message: "Admin mengirimkan penawaran pekerjaan kebersihan kepada Anda." }
     });
+    return newOffer;
   });
-  await writeAudit({ actorId: req.user.id, action: "BOOKING_ASSIGNED", entityType: "Booking", entityId: booking.id, details: mitra.id });
-  res.json({ message: "Mitra berhasil ditugaskan.", mitra: { id: mitra.id, name: mitra.name } });
+  await writeAudit({ actorId: req.user.id, action: "BOOKING_OFFERED", entityType: "Booking", entityId: booking.id, details: mitra.id });
+  res.json({ offer, message: "Penawaran pekerjaan berhasil dikirim kepada Mitra." });
 }));
 
 export default router;

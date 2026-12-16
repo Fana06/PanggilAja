@@ -14,7 +14,6 @@ import AdminOperationsPage from "./pages/admin/AdminOperationsPage";
 import MitraOverview from "./pages/mitra/MitraOverview";
 import MitraBookingsPage from "./pages/mitra/MitraBookingsPage";
 import CustomerOverview from "./pages/customer/CustomerOverview";
-import CustomerServicesPage from "./pages/customer/CustomerServicesPage";
 import CustomerBookingsPage from "./pages/customer/CustomerBookingsPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import ProfilePage from "./pages/ProfilePage";
@@ -26,6 +25,7 @@ function AppRoutes() {
       <Route path="/" element={<RootRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/support" element={<HelpPage />} />
       <Route element={<ProtectedRoute roles={["MITRA"]} allowPending verificationOnly />}>
         <Route path="/mitra/verification" element={<MitraVerificationPage />} />
         <Route path="/pending" element={<Navigate to="/mitra/verification" replace />} />
@@ -61,7 +61,6 @@ function AppRoutes() {
       <Route element={<ProtectedRoute roles={["CUSTOMER"]} />}>
         <Route element={<DashboardLayout />}>
           <Route path="/customer" element={<CustomerOverview />} />
-          <Route path="/customer/services" element={<CustomerServicesPage />} />
           <Route path="/customer/bookings" element={<CustomerBookingsPage />} />
         </Route>
       </Route>

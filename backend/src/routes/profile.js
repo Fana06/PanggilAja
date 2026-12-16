@@ -21,6 +21,10 @@ const optionalPhone = z.preprocess(
     .nullable()
     .optional()
 );
+const optionalGender = z.preprocess(
+  (value) => typeof value === "string" && value.trim() === "" ? null : value,
+  z.enum(["MALE", "FEMALE"]).nullable().optional()
+);
 
 const nameField = z.string().trim().min(2, "Nama minimal 2 karakter.").max(80);
 const partialProfile = (schema) => schema.partial().refine(
@@ -42,13 +46,14 @@ const profileSchemas = {
     phone: optionalPhone,
     address: optionalText(300),
     city: optionalText(80),
-    serviceArea: optionalText(160)
+    serviceArea: optionalText(160),
+    gender: optionalGender
   }).strict())
 };
 
 const profileInclude = {
   customerProfile: { select: { phone: true, address: true, city: true } },
-  mitraProfile: { select: { businessName: true, businessType: true, description: true, phone: true, address: true, city: true, serviceArea: true } }
+  mitraProfile: { select: { businessName: true, businessType: true, description: true, phone: true, address: true, city: true, serviceArea: true, gender: true } }
 };
 
 function serializeProfile(user) {

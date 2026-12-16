@@ -11,10 +11,12 @@
 - File menggunakan nama acak dan disimpan di `UPLOAD_DIR`, bukan direktori publik. Metadata dan relasi disimpan di PostgreSQL. Endpoint baca memeriksa sesi, role, dan kepemilikan.
 - File verifikasi hanya dapat dibaca Mitra pemilik atau Admin aktif melalui endpoint privat; respons memakai `private, no-store` dan `X-Content-Type-Options: nosniff`. Jangan mount `UPLOAD_DIR` sebagai static/public directory.
 - Review menyimpan rating 1-5, tag opsional, komentar opsional, dan foto opsional; hanya customer pemilik booking `COMPLETED` yang dapat mengirimkannya.
+- Bukti pembayaran menerima satu PDF/JPG/JPEG/PNG/WEBP berukuran maksimal 5 MB. File disimpan privat dengan nama acak; `payment_proofs` memiliki satu baris per booking. Upload berulang saat bukti masih menunggu verifikasi ditolak, dan file baru hanya menggantikan bukti yang ditolak setelah metadata berhasil diperbarui.
+- Bukti pembayaran dibaca melalui endpoint terautentikasi dan dapat dilihat Customer pemilik atau Admin. Booking dan riwayat awal disimpan sebelum matching berjalan dalam transaksi terpisah; kegagalan matching dicatat pada booking dan diberitahukan kepada Admin serta Customer. Upload bukti gagal tidak mengubah metadata/status, dan pembayaran baru dapat diverifikasi setelah ada bukti tersimpan.
 
 ## Migrasi database
 
-Migration `20261212120000_verification_documents_and_booking_photos` dan `20261212153000_mitra_business_type_required_documents` menambahkan kolom/enum tanpa menghapus dokumen, riwayat verifikasi, relasi booking, atau nama usaha lama. Migrasi bisnis menetapkan `CLEANING` untuk semua profil yang sudah ada dan mempertahankan seluruh nilai lama pada enum dokumen.
+Migration `20261212120000_verification_documents_and_booking_photos`, `20261212153000_mitra_business_type_required_documents`, dan `20261216010000_booking_matching_required_fields` menambahkan kolom/enum/tabel penawaran tanpa menghapus dokumen, riwayat verifikasi, relasi booking, atau nama usaha lama. Kolom lokasi booking baru nullable untuk mempertahankan riwayat lama, tetapi wajib divalidasi untuk booking baru. Profil Mitra yang belum mengisi gender hanya cocok dengan pesanan tanpa preferensi gender.
 
 Sebelum deployment, backup database dan direktori unggahan, lalu tinjau database target. Pada Debian, deploy kode beserta migration, pastikan `DATABASE_URL` menunjuk database production yang benar, lalu jalankan:
 
@@ -56,5 +58,10 @@ Untuk proses Node.js non-Docker, gunakan direktori permanen pada disk dan atur `
 - `POST /api/v1/bookings/:id/photos/completion` (`multipart/form-data`: `files`)
 - `GET /api/v1/bookings/:id/photos/:photoId`
 - `POST /api/v1/bookings/:id/review` (`multipart/form-data`: `rating`, `tags`, `comment`, `files`)
+- `POST /api/v1/bookings/:id/payment-proof` (`multipart/form-data`: `file`)
+- `GET /api/v1/bookings/:id/payment-proof`
+- `PATCH /api/v1/admin/payments/:bookingId/decision`
+
+Booking baru mewajibkan jadwal masa depan, ukuran ruangan, jarak perjalanan, kota layanan, preferensi gender, pilihan izin foto eksplisit, persetujuan harga, dan daftar add-on (boleh kosong); hanya catatan untuk Mitra yang opsional. Pembuatan booking mengirim penawaran matching berdasarkan kota/area layanan, gender yang dipilih, dan jadwal aktif. Mitra dapat menerima pekerjaan sebelum pembayaran, tetapi hanya dapat memulai pekerjaan setelah Admin memverifikasi bukti. Gender Mitra bersifat opsional dan dapat diatur dari Profil.
 
 Semua request mutasi tetap menggunakan token CSRF melalui frontend API helper yang sudah ada.

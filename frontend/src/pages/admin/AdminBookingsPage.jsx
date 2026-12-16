@@ -46,11 +46,12 @@ export default function AdminBookingsPage() {
     <section className="panel">{loading ? <Loading /> : filtered.length === 0 ? <div className="empty-state"><div className="empty-icon">▤</div><h3>Belum ada pemesanan</h3><p>Data akan muncul ketika customer membuat pesanan.</p></div> : <div className="table-wrap"><table>
       <thead><tr><th>Layanan & customer</th><th>Mitra</th><th>Jadwal</th><th>Nilai pesanan</th><th>Status</th><th>Pembayaran</th><th>Tugaskan</th><th>Bukti & ulasan</th><th>Dibuat</th></tr></thead>
       <tbody>{filtered.map((booking) => {
-        const canAssign = booking.status === "PENDING" && booking.payment?.status === "VERIFIED";
+        const pendingOffers = booking.offers?.filter((offer) => offer.status === "PENDING") || [];
+        const canAssign = booking.status === "PENDING" && pendingOffers.length === 0;
         const selectedMitra = selectedMitras[booking.id] || booking.mitraId || "";
         return <tr key={booking.id}>
           <td><div className="table-primary"><strong>{booking.service?.title}</strong><small>{booking.customer?.name}</small></div></td>
-          <td><div className="table-primary"><strong>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name || "Belum ditugaskan"}</strong><small>{booking.mitra?.email}</small></div></td>
+          <td><div className="table-primary"><strong>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name || (pendingOffers.length ? `${pendingOffers.length} penawaran terkirim` : "Belum ditugaskan")}</strong><small>{booking.mitra?.email || pendingOffers.map((offer) => offer.mitra?.mitraProfile?.businessName || offer.mitra?.name).join(", ")}</small></div></td>
           <td>{formatDate(booking.scheduledAt, true)}</td>
           <td>{formatCurrency(booking.totalPrice)}</td>
           <td><StatusBadge status={booking.status} /></td>
@@ -60,8 +61,8 @@ export default function AdminBookingsPage() {
               <option value="">Pilih Mitra</option>
               {mitras.map((mitra) => <option value={mitra.id} key={mitra.id}>{mitra.mitraProfile?.businessName || mitra.name}</option>)}
             </select>
-            <button type="button" className="button button-secondary button-small" disabled={!selectedMitra || busyBookingId === booking.id} onClick={() => assignMitra(booking)}>{busyBookingId === booking.id ? "Menyimpan..." : booking.mitraId ? "Ubah Mitra" : "Tugaskan"}</button>
-          </div> : booking.status === "PENDING" ? "Tunggu pembayaran diverifikasi" : "—"}</td>
+            <button type="button" className="button button-secondary button-small" disabled={!selectedMitra || busyBookingId === booking.id} onClick={() => assignMitra(booking)}>{busyBookingId === booking.id ? "Mengirim..." : "Kirim Penawaran"}</button>
+          </div> : booking.status === "PENDING" ? pendingOffers.length ? "Menunggu Mitra merespons" : "Belum ada penawaran aktif" : "—"}</td>
           <td><div className="admin-booking-evidence">
             {booking.photos?.filter((photo) => photo.photoType === "COMPLETION").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}>Bukti · {photo.originalName}</a>)}
             {booking.review && <span>{booking.review.rating}/5 · {booking.review.tags?.join(", ") || booking.review.comment || "Ulasan terkirim"}</span>}

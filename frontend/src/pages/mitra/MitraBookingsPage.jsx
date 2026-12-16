@@ -58,14 +58,15 @@ export default function MitraBookingsPage() {
       {filtered.map((booking) => <article className="panel booking-card" key={booking.id}>
         <div className="booking-main">
           <div className="booking-card-heading"><div><h2>{booking.service?.title}</h2></div><StatusBadge status={booking.status} /></div>
-          <div className="booking-detail-grid"><div><small>Customer</small><strong>{booking.customer?.name}</strong><span>{booking.customer?.email}</span></div><div><small>Jadwal</small><strong>{formatDate(booking.scheduledAt, true)}</strong></div><div><small>Alamat layanan</small><strong>{booking.serviceAddress}</strong></div><div><small>Nilai pesanan</small><strong>{formatCurrency(booking.totalPrice)}</strong></div></div>
+          <div className="booking-detail-grid"><div><small>Customer</small><strong>{booking.customer?.name}</strong><span>{booking.customer?.email}</span></div><div><small>Jadwal</small><strong>{formatDate(booking.scheduledAt, true)}</strong></div><div><small>Alamat layanan</small><strong>{booking.serviceAddress}</strong><span>{booking.serviceCity}</span></div><div><small>Nilai pesanan</small><strong>{formatCurrency(booking.totalPrice)}</strong></div></div>
+          {(booking.roomArea || booking.selectedAddons?.length > 0) && <div className="booking-note"><small>Rincian kebutuhan</small><p>{booking.roomArea ? `Luas ruangan ${booking.roomArea} m².` : ""}{booking.selectedAddons?.length > 0 ? ` Add-on: ${booking.selectedAddons.map((addon) => `${addon.name} (${addon.quantity})`).join(", ")}.` : ""}</p></div>}
           {booking.notes && <div className="booking-note"><small>Catatan customer</small><p>{booking.notes}</p></div>}
           {booking.photos?.some((photo) => photo.photoType === "COMPLETION") && <section className="booking-evidence">
             <h3>Foto bukti pekerjaan</h3>
             <div className="booking-evidence-grid">{booking.photos.filter((photo) => photo.photoType === "COMPLETION").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Bukti pekerjaan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
           </section>}
           {booking.status === "PENDING" && <div className="booking-actions"><Button onClick={() => act(booking, "mitra-action", { action: "ACCEPT" })} loading={busyId === booking.id} loadingLabel="Memproses pesanan...">Terima Pesanan</Button><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setRejectingBooking(booking)}>Tolak Pesanan</Button></div>}
-          {booking.status === "ACCEPTED" && <div className="booking-actions"><Button onClick={() => act(booking, "mitra-status", { status: "IN_PROGRESS" })} loading={busyId === booking.id} loadingLabel="Memulai pekerjaan...">Mulai Pekerjaan</Button></div>}
+          {booking.status === "ACCEPTED" && <>{booking.payment?.status === "VERIFIED" ? <div className="booking-actions"><Button onClick={() => act(booking, "mitra-status", { status: "IN_PROGRESS" })} loading={busyId === booking.id} loadingLabel="Memulai pekerjaan...">Mulai Pekerjaan</Button></div> : <div className="inline-note"><span>ⓘ</span>Menunggu Customer mengunggah bukti dan Admin memverifikasi pembayaran sebelum pekerjaan dimulai.</div>}</>}
           {booking.status === "IN_PROGRESS" && <section className="completion-evidence-form">
             {booking.photoPermission ? <PhotoPicker
                 id={`completion-photos-${booking.id}`}

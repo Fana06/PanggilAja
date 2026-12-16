@@ -12,12 +12,23 @@ const reviewTagsByRating = {
   1: ["Tidak responsif", "Sangat terlambat", "Hasil tidak sesuai", "Pelayanan mengecewakan", "Tidak memenuhi kesepakatan"]
 };
 const nextStepByStatus = {
-  PENDING: "Menunggu mitra menanggapi pesanan. Anda masih dapat membatalkannya.",
+  PENDING: "Menunggu Mitra menanggapi penawaran. Unggah bukti pembayaran untuk diproses Admin.",
+  EXPIRED: "Jadwal pesanan telah lewat sebelum Mitra menerima pekerjaan.",
   ACCEPTED: "Mitra menerima pesanan. Anda akan mendapat kabar saat pekerjaan dimulai.",
   IN_PROGRESS: "Mitra sedang mengerjakan pesanan Anda.",
   AWAITING_CONFIRMATION: "Periksa bukti pekerjaan sebelum mengonfirmasi pesanan selesai.",
   COMPLETED: "Pesanan selesai. Bagikan pengalaman Anda dengan memberi ulasan."
 };
+
+function getNextStep(booking) {
+  if (booking.status === "PENDING" && booking.matchingStatus === "FAILED") {
+    return "Pesanan tersimpan, tetapi pencarian Mitra mengalami kendala. Admin telah diberi tahu; jangan buat pesanan ulang.";
+  }
+  if (booking.status === "PENDING" && booking.matchingStatus === "NO_MATCH") {
+    return "Belum ada Mitra yang cocok. Admin akan membantu mencarikan Mitra untuk pesanan ini.";
+  }
+  return nextStepByStatus[booking.status];
+}
 
 export default function CustomerBookingsPage() {
   const [bookings, setBookings] = useState([]);
@@ -101,23 +112,26 @@ export default function CustomerBookingsPage() {
     <PageHeading eyebrow="RIWAYAT CUSTOMER" title="Pesanan saya" description="Pantau status layanan, konfirmasi pekerjaan selesai, dan beri ulasan kepada mitra." />
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
     <div className="filter-tabs compact customer-booking-filters" aria-label="Filter status pesanan">{bookingStatusFilters.map(({ status, label }) => <button type="button" aria-pressed={filter === status} className={filter === status ? "active" : ""} key={status || "ALL"} onClick={() => setFilter(status)}>{label}</button>)}</div>
-    {loading ? <Loading /> : loadError ? <div className="panel"><EmptyState title="Pesanan tidak dapat dimuat" description="Periksa koneksi Anda, lalu coba muat ulang." action={<Button variant="secondary" onClick={reload}>Coba lagi</Button>} /></div> : filtered.length === 0 ? <div className="panel"><EmptyState title={filter ? "Tidak ada pesanan pada status ini" : "Belum ada pemesanan"} description={filter ? "Pilih status lain untuk melihat pesanan Anda." : "Mulai dengan mencari layanan yang Anda butuhkan."} action={!filter && <Link className="button button-primary" to="/customer/services">Cari Layanan</Link>} /></div> : <div className="booking-list">
+    {loading ? <Loading /> : loadError ? <div className="panel"><EmptyState title="Pesanan tidak dapat dimuat" description="Periksa koneksi Anda, lalu coba muat ulang." action={<Button variant="secondary" onClick={reload}>Coba lagi</Button>} /></div> : filtered.length === 0 ? <div className="panel"><EmptyState title={filter ? "Tidak ada pesanan pada status ini" : "Belum ada pemesanan"} description={filter ? "Pilih status lain untuk melihat pesanan Anda." : "Pilih layanan dari Beranda untuk mulai memesan."} action={!filter && <Link className="button button-primary" to="/customer">Pilih Layanan</Link>} /></div> : <div className="booking-list">
       {filtered.map((booking) => <article className="panel booking-card customer-booking-card" key={booking.id}>
         <div className="booking-main">
           <div className="booking-card-heading"><div><h2>{booking.service?.title}</h2></div><StatusBadge status={booking.status} /></div>
-          {nextStepByStatus[booking.status] && (booking.status !== "COMPLETED" || !booking.review) && <p className={`booking-next-step ${booking.status === "AWAITING_CONFIRMATION" ? "action-needed" : ""}`} role="status">{nextStepByStatus[booking.status]}</p>}
-          <div className="booking-detail-grid"><div><small>Mitra</small><strong>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name}</strong><span>{booking.mitra?.email}</span></div><div><small>Jadwal</small><strong>{formatDate(booking.scheduledAt, true)}</strong></div><div><small>Alamat layanan</small><strong>{booking.serviceAddress}</strong></div><div><small>Nilai pesanan</small><strong>{formatCurrency(booking.totalPrice)}</strong></div></div>
+          {getNextStep(booking) && (booking.status !== "COMPLETED" || !booking.review) && <p className={`booking-next-step ${booking.status === "AWAITING_CONFIRMATION" ? "action-needed" : ""}`} role="status">{getNextStep(booking)}</p>}
+          <div className="booking-detail-grid"><div><small>Mitra</small><strong>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name || "Menunggu Mitra menerima"}</strong><span>{booking.mitra?.email || "Penawaran dikirim kepada Mitra yang cocok."}</span></div><div><small>Jadwal</small><strong>{formatDate(booking.scheduledAt, true)}</strong></div><div><small>Lokasi layanan</small><strong>{booking.serviceAddress}</strong><span>{booking.serviceCity}</span></div><div><small>Nilai pesanan</small><strong>{formatCurrency(booking.totalPrice)}</strong></div></div>
           {booking.notes && <div className="booking-note"><small>Catatan</small><p>{booking.notes}</p></div>}
           {["AWAITING_CONFIRMATION", "COMPLETED"].includes(booking.status) && booking.photos?.some((photo) => photo.photoType === "COMPLETION") && <section className="booking-evidence">
             <h3>Bukti pekerjaan dari Mitra</h3>
             <div className="booking-evidence-grid">{booking.photos.filter((photo) => photo.photoType === "COMPLETION").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Bukti pekerjaan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
           </section>}
-          {booking.status === "PENDING" && <section className="completion-evidence-form">
+          {["PENDING", "ACCEPTED"].includes(booking.status) && <section className="completion-evidence-form">
             <div className="inline-note"><span>ⓘ</span>{booking.payment?.status === "VERIFIED" ? "Pembayaran sudah diverifikasi Admin." : booking.payment?.status === "REJECTED" ? "Bukti pembayaran ditolak. Unggah bukti baru." : booking.payment ? "Bukti pembayaran menunggu verifikasi Admin." : "Unggah bukti pembayaran QRIS atau transfer untuk diproses Admin."}</div>
-            {(!booking.payment || booking.payment.status !== "VERIFIED") && <><label className="field-label">Bukti pembayaran<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={(event) => setPaymentFile((current) => ({ ...current, [booking.id]: event.target.files?.[0] || null }))} /></label><div className="booking-actions"><Button variant="secondary" onClick={() => uploadPaymentProof(booking)} loading={busyId === booking.id} loadingLabel="Mengunggah bukti...">Unggah Bukti Pembayaran</Button></div></>}
+            {booking.payment && <div className="booking-payment-proof">
+              <a href={booking.payment.url} target="_blank" rel="noreferrer">Lihat bukti pembayaran tersimpan</a>
+              {booking.payment.status === "REJECTED" && booking.payment.rejectionReason && <p>Alasan penolakan: {booking.payment.rejectionReason}</p>}
+            </div>}
+            {(!booking.payment || booking.payment.status === "REJECTED") && <><label className="field-label">Bukti pembayaran <span className="required-indicator">*</span><input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" aria-required="true" onChange={(event) => setPaymentFile((current) => ({ ...current, [booking.id]: event.target.files?.[0] || null }))} /></label><div className="booking-actions"><Button variant="secondary" onClick={() => uploadPaymentProof(booking)} loading={busyId === booking.id} loadingLabel="Mengunggah bukti...">Unggah Bukti Pembayaran</Button></div></>}
             <div className="booking-actions"><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>
           </section>}
-          {booking.status === "ACCEPTED" && <div className="booking-actions"><Button variant="danger-outline" disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "cancel" })}>Batalkan Pesanan</Button></div>}
           {booking.status === "AWAITING_CONFIRMATION" && <div className="booking-actions"><Button disabled={busyId === booking.id} onClick={() => setActionToConfirm({ booking, endpoint: "confirm" })}>Konfirmasi Selesai</Button></div>}
           {booking.status === "COMPLETED" && !booking.review && <div className="booking-actions"><Button variant="secondary" onClick={() => { clearFeedback(); setReviewing(booking); setReviewForm({ rating: 0, tags: [], comment: "", photos: [] }); }}>Berikan Ulasan</Button><Button variant="danger-outline" onClick={() => { clearFeedback(); setClaiming(booking); setClaimForm({ type: "KEBERSIHAN", description: "" }); }}>Ajukan Klaim</Button></div>}
           {booking.review && <div className="review-preview-card"><div className="review-preview"><strong>{"★".repeat(booking.review.rating)}{"☆".repeat(5 - booking.review.rating)}</strong><span>{booking.review.comment || "Anda telah memberikan rating untuk layanan ini."}</span></div>{booking.review.tags?.length > 0 && <div className="review-tag-list">{booking.review.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}{booking.review.photos?.length > 0 && <div className="booking-evidence-grid">{booking.review.photos.map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Foto ulasan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>}</div>}

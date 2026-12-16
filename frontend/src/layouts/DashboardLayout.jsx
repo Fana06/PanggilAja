@@ -21,7 +21,6 @@ const menus = {
   ],
   CUSTOMER: [
     { label: "Beranda", to: "/customer", icon: "home", end: true },
-    { label: "Cari Layanan", to: "/customer/services", icon: "search" },
     { label: "Pesanan Saya", to: "/customer/bookings", icon: "calendar" }
   ]
 };
@@ -193,7 +192,6 @@ export default function DashboardLayout() {
       </main>
       {user.role === "CUSTOMER" && <nav className="role-bottom-nav customer-bottom-nav" aria-label="Navigasi customer">
         <NavLink to="/customer" end aria-label="Beranda" className={({ isActive }) => isActive ? "active" : ""}><Icon name="home" size={19} /><span>Beranda</span></NavLink>
-        <NavLink to="/customer/services" aria-label="Cari layanan" className={({ isActive }) => isActive ? "active" : ""}><Icon name="search" size={19} /><span>Cari Layanan</span></NavLink>
         <NavLink to="/customer/bookings" aria-label="Pesanan saya" className={({ isActive }) => isActive ? "active" : ""}><Icon name="calendar" size={19} /><span>Pesanan Saya</span></NavLink>
         <NavLink to="/profile" aria-label="Profil" className={({ isActive }) => isActive ? "active" : ""}><Icon name="user" size={19} /><span>Profil</span></NavLink>
       </nav>}

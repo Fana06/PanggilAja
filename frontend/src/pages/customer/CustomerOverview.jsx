@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
 import { api, formatCurrency } from "../../services/api";
 import { Alert, Button, EmptyState, Loading, MetricCard, PageHeading, useFeedback } from "../../components/UI";
 import { Icon } from "../../components/Icons";
@@ -9,11 +8,9 @@ export default function CustomerOverview() {
   const [stats, setStats] = useState(null);
   const [services, setServices] = useState([]);
   const [addons, setAddons] = useState([]);
-  const [searchValue, setSearchValue] = useState("");
   const [selectedService, setSelectedService] = useState(null);
   const [servicesFailed, setServicesFailed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
   const { feedback, success, error, clearFeedback } = useFeedback();
 
   const loadDashboard = async (signal) => {
@@ -32,7 +29,7 @@ export default function CustomerOverview() {
       errors.push(`Ringkasan pesanan tidak dapat dimuat. ${summaryResult.reason.message}`);
     }
     if (serviceResult.status === "fulfilled") {
-      setServices(serviceResult.value.services.slice(0, 3));
+      setServices(serviceResult.value.services);
       setAddons(serviceResult.value.addons || []);
       setServicesFailed(false);
     } else {
@@ -50,19 +47,15 @@ export default function CustomerOverview() {
     return () => controller.abort();
   }, []);
 
-  const searchServices = (event) => {
-    event.preventDefault();
-    const query = searchValue.trim();
-    navigate(`/customer/services${query ? `?q=${encodeURIComponent(query)}` : ""}`);
-  };
-  const bookingCreated = async (message) => {
+  const bookingCreated = async (message, matchingStatus) => {
     setSelectedService(null);
-    success(message);
+    if (matchingStatus === "FAILED" || matchingStatus === "NO_MATCH") error(message);
+    else success(message);
     try {
       const result = await api("/dashboard/summary");
       setStats(result.summary);
     } catch (err) {
-      error(`Pesanan berhasil dibuat, tetapi ringkasan belum diperbarui. ${err.message}`);
+      error(`${message} Ringkasan belum diperbarui. ${err.message}`);
     }
   };
 
@@ -72,17 +65,6 @@ export default function CustomerOverview() {
     <PageHeading eyebrow="LAYANAN KEBERSIHAN ON-DEMAND" title="Butuh bantuan apa hari ini?" description="Temukan tenaga kebersihan untuk rumah dan kebutuhan Anda." />
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
 
-    <form className="customer-home-search" role="search" onSubmit={searchServices}>
-      <Icon name="search" size={20} />
-      <input
-        aria-label="Cari layanan"
-        placeholder="Contoh: deep cleaning, cuci sofa, kamar mandi..."
-        value={searchValue}
-        onChange={(event) => setSearchValue(event.target.value)}
-      />
-      <Button type="submit">Cari layanan</Button>
-    </form>
-
     {stats && <div className="metrics-grid customer-metrics" aria-label="Ringkasan pesanan">
       <MetricCard label="Total pesanan" value={stats.totalBookings} icon="calendar" />
       <MetricCard label="Sedang berjalan" value={stats.waitingBookings} icon="clock" accent="amber" />
@@ -91,8 +73,7 @@ export default function CustomerOverview() {
     {!stats && <div className="customer-load-retry"><Button variant="secondary" onClick={() => loadDashboard()} disabled={loading}>Muat ulang ringkasan</Button></div>}
 
     <div className="section-heading-inline customer-section-heading">
-      <div><div className="eyebrow">LAYANAN TERSEDIA</div><h2>Temukan layanan untuk Anda</h2></div>
-      <Link className="text-link" to="/customer/services">Lihat semua <Icon name="arrowRight" size={15} /></Link>
+      <div><div className="eyebrow">KATALOG LAYANAN</div><h2>Pilih layanan kebersihan</h2></div>
     </div>
     {servicesFailed ? <div className="customer-service-empty"><EmptyState title="Layanan tidak dapat dimuat" description="Periksa koneksi Anda, lalu coba lagi." action={<Button variant="secondary" onClick={() => loadDashboard()} disabled={loading}>Coba lagi</Button>} /></div> : services.length ? <div className="customer-service-grid">
       {services.map((service) => <article className="panel customer-service-card" key={service.id}>
@@ -109,12 +90,11 @@ export default function CustomerOverview() {
           <div><strong>{formatCurrency(service.price)}</strong><small>Estimasi {service.estimatedMinutes} menit</small></div>
         </div>
         <div className="service-card-actions">
-          <Link className="button button-secondary" to={`/customer/services?q=${encodeURIComponent(service.title)}`}>Lihat Detail</Link>
           <Button onClick={() => setSelectedService(service)}>Pesan Sekarang</Button>
         </div>
       </article>)}
     </div> : <div className="customer-service-empty">
-      <EmptyState title="Belum ada layanan kebersihan tersedia" description="Cari kembali nanti atau lihat layanan kebersihan lainnya." action={<Link className="button button-secondary" to="/customer/services">Lihat layanan kebersihan</Link>} />
+      <EmptyState title="Belum ada layanan kebersihan tersedia" description="Layanan yang aktif akan tampil di sini." action={<Button variant="secondary" onClick={() => loadDashboard()} disabled={loading}>Muat ulang katalog</Button>} />
     </div>}
     {selectedService && <BookingDialog service={selectedService} addons={addons} onClose={() => setSelectedService(null)} onCreated={bookingCreated} />}
   </>;

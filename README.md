@@ -48,7 +48,7 @@ Prototype platform **layanan kebersihan on-demand** dengan tiga role: **Admin, M
    ```
 7. Buka **http://localhost:5173**.
 
-Frontend memakai Vite proxy untuk meneruskan request `/api` ke Express pada `http://localhost:3000`. Gunakan satu origin saat development agar cookie session dan CSRF bekerja konsisten.
+Frontend memakai Vite proxy untuk meneruskan request `/api` ke Express pada `http://127.0.0.1:3000` (dapat diubah melalui `API_PROXY_TARGET`). Vite bind ke `0.0.0.0`; untuk menguji dari HP pada jaringan yang sama, buka `http://<IP-LAN-PC>:5173`. Browser memakai URL API relatif `/api/v1` melalui proxy, jadi tidak perlu mengarahkan HP ke `localhost` atau mengaktifkan CORS.
 
 Verifikasi API dari PowerShell:
 

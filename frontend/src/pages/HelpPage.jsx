@@ -12,11 +12,11 @@ const helpByRole = {
   ],
   MITRA: [
     { question: "Bagaimana layanan dan tarif ditentukan?", answer: <>Layanan dan tarif dikelola Admin melalui <strong>Layanan &amp; Tarif</strong>. Mitra menerima pesanan yang ditugaskan dan tidak mengelola katalog layanan.</> },
-    { question: "Di mana saya menanggapi pesanan?", answer: <>Buka <Link to="/mitra/bookings">Pesanan Masuk</Link> untuk melihat permintaan dan memperbarui status sesuai tahap pekerjaan.</> },
+    { question: "Di mana saya menanggapi pesanan?", answer: <>Buka <Link to="/mitra/bookings">Pesanan Masuk</Link> untuk melihat penawaran yang cocok dengan area dan jadwal Anda, lalu terima atau tolak. Pekerjaan dapat dimulai setelah pembayaran diverifikasi Admin.</> },
     { question: "Bagaimana memperbarui detail usaha?", answer: <>Kelola nama, kontak, dan area layanan di halaman <Link to="/profile">Profil</Link>.</> }
   ],
   CUSTOMER: [
-    { question: "Bagaimana mencari layanan?", answer: <>Gunakan <Link to="/customer/services">Cari Layanan</Link> untuk melihat layanan aktif dan informasi penyedianya.</> },
+    { question: "Bagaimana memilih layanan?", answer: <>Pilih layanan yang tersedia langsung dari <Link to="/customer">Beranda</Link>, lalu lengkapi formulir pemesanan.</> },
     { question: "Di mana saya melihat status pesanan?", answer: <>Buka <Link to="/customer/bookings">Pesanan Saya</Link>. Aksi yang tersedia menyesuaikan status masing-masing pesanan.</> },
     { question: "Bagaimana memperbarui informasi kontak?", answer: <>Buka halaman <Link to="/profile">Profil</Link> dan simpan perubahan informasi Anda.</> }
   ]
@@ -30,7 +30,7 @@ const commonHelp = [
 export default function HelpPage() {
   const { user } = useAuth();
   const [openQuestion, setOpenQuestion] = useState(null);
-  const questions = [...(helpByRole[user.role] || []), ...commonHelp];
+  const questions = [...(helpByRole[user?.role || "CUSTOMER"] || []), ...commonHelp];
 
   return (
     <>
@@ -64,8 +64,8 @@ export default function HelpPage() {
         })}
       </section>
       <section className="help-contact">
-        <div><strong>Pastikan informasi akun Anda terbaru</strong><p>Kontak dan detail profil membantu menjaga pengalaman penggunaan tetap akurat.</p></div>
-        <Link className="button button-secondary" to="/profile">Buka Profil <Icon name="arrowRight" size={16} /></Link>
+        <div><strong>{user ? "Pastikan informasi akun Anda terbaru" : "Butuh bantuan dengan akun?"}</strong><p>{user ? "Kontak dan detail profil membantu menjaga pengalaman penggunaan tetap akurat." : "Masuk untuk melihat bantuan sesuai peran dan mengelola informasi akun."}</p></div>
+        <Link className="button button-secondary" to={user ? "/profile" : "/login"}>{user ? "Buka Profil" : "Masuk"} <Icon name="arrowRight" size={16} /></Link>
       </section>
     </>
   );

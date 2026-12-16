@@ -22,7 +22,7 @@ flowchart TD
 | View platform metrics | All | Own business | Own activity |
 | Verify mitra registration | Yes | No | No |
 | Manage user status | Yes | No | No |
-| Manage service catalog | Monitor | Own services | Browse |
+| Manage service catalog | Yes | No | Browse and book |
 | Create booking | No | No | Yes |
 | Accept/reject booking | No | Own incoming bookings | No |
 | Progress job status | Monitor | Own incoming bookings | Confirm completion |
@@ -46,8 +46,8 @@ Cookie attributes: `HttpOnly`, `SameSite=Lax`, `Secure` in production, `Path=/`,
 ```mermaid
 stateDiagram-v2
   [*] --> PENDING: Customer creates booking
-  PENDING --> ACCEPTED: Mitra accepts
-  PENDING --> REJECTED: Mitra rejects
+  PENDING --> ACCEPTED: Matched Mitra accepts
+  PENDING --> EXPIRED: Requested schedule passes before acceptance
   PENDING --> CANCELLED: Customer cancels
   ACCEPTED --> IN_PROGRESS: Mitra starts work
   ACCEPTED --> CANCELLED: Customer cancels
@@ -55,7 +55,7 @@ stateDiagram-v2
   AWAITING_CONFIRMATION --> COMPLETED: Customer confirms
 ```
 
-The API does not let callers choose arbitrary status transitions. Each transition has a role, ownership, and prior-state check. Every accepted transition writes a `booking_status_history` row.
+The booking row and its initial status history commit before matching runs in a separate transaction. Matching creates private `booking_offers` for active, approved Mitra with a matching service area, requested gender preference, and free schedule. `matchingStatus` records whether offers were sent, no match was found, or matching failed; a matching failure leaves the booking visible and notifies Admin and Customer. Rejecting an offer leaves the booking `PENDING`; accepting one assigns the Mitra and expires competing offers inside a database transaction. A row lock on the booking makes simultaneous accept attempts single-winner. Payment proofs are stored separately as `PENDING`, `VERIFIED`, or `REJECTED`. Mitra may accept before payment, but cannot start work until Admin verifies the Customer's proof. The API does not let callers choose arbitrary status transitions. Each transition has a role, ownership, and prior-state check. Every booking status transition writes a `booking_status_history` row.
 
 ## Main data model
 
@@ -63,8 +63,10 @@ The API does not let callers choose arbitrary status transitions. Each transitio
 - `customer_profiles` — optional customer contact and location details.
 - `mitra_profiles` — business details and verification state.
 - `service_categories` — service taxonomy.
-- `services` — catalog entries owned by an active mitra.
-- `bookings` — customer order, mitra, service, price snapshot, address, schedule, and current status.
+- `services` — platform-managed service catalog entries.
+- `bookings` — customer order, assigned Mitra, service, price snapshot, address, location, schedule, booking status, and matching status.
+- `booking_offers` — private matching offers scoped to a single Mitra, with atomic acceptance/expiry states.
+- `payment_proofs` — private uploaded proof metadata and manual verification state.
 - `booking_status_history` — immutable status history rows.
 - `reviews` — one review per completed booking.
 - `notifications` — in-app updates.
@@ -84,8 +86,7 @@ All routes except health use `/api/v1`.
 | GET | `/auth/me` | Authenticated |
 | GET | `/services/categories` | Public |
 | GET | `/services` | Public catalog |
-| GET | `/services/mine` | Active MITRA |
-| POST/PATCH/DELETE | `/services` | Active MITRA; own resource |
+| POST/PATCH/DELETE | `/services` | ADMIN; platform catalog |
 | GET/POST | `/bookings` | Authenticated; scoped by role |
 | PATCH | `/bookings/:id/mitra-action` | Owning MITRA |
 | PATCH | `/bookings/:id/mitra-status` | Owning MITRA |
@@ -99,8 +100,11 @@ All routes except health use `/api/v1`.
 | GET | `/admin/users` | ADMIN |
 | PATCH | `/admin/users/:id/status` | ADMIN |
 | GET | `/admin/bookings` | ADMIN |
+| GET | `/admin/payments` | ADMIN |
+| PATCH | `/admin/payments/:bookingId/decision` | ADMIN; verifies/rejects a stored proof |
+| PATCH | `/admin/bookings/:id/assign` | ADMIN; sends a matching offer |
 | GET | `/notifications` | Active authenticated user |
 
 ## Prototype boundaries
 
-The prototype does not yet integrate payment gateways, email verification, email-based password reset, live chat, maps/geocoding, external SMS/WhatsApp, refunds, or production dispute operations. Prices are stored as a booking snapshot; no payment is charged or collected by this code.
+The prototype does not yet integrate payment gateways, email verification, email-based password reset, live chat, maps/geocoding, external SMS/WhatsApp, refunds, or production dispute operations. Payment evidence is uploaded and verified manually; no payment is charged or collected by this code. Matching uses the customer-entered city and Mitra profile area, not live geocoding. The public `/support` page shares the Customer help content.

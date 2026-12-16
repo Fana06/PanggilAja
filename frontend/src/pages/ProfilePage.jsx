@@ -18,6 +18,7 @@ function profileFields(profile) {
       { key: "address", label: "Alamat", maxLength: 300 },
       { key: "city", label: "Kota", maxLength: 80 },
       { key: "serviceArea", label: "Area layanan", maxLength: 160 },
+      { key: "gender", label: "Gender untuk preferensi matching", options: [{ value: "MALE", label: "Laki-laki" }, { value: "FEMALE", label: "Perempuan" }], helpText: "Opsional. Hanya digunakan untuk mencocokkan preferensi gender Customer." },
       { key: "description", label: "Deskripsi usaha", maxLength: 1200, multiline: true }
     );
   } else if (profile.role === "CUSTOMER") {
@@ -122,7 +123,16 @@ export default function ProfilePage() {
               {fields.map((field) => (
                 <label key={field.key} className={`field-label ${field.multiline ? "profile-field-wide" : ""}`}>
                   {field.label}
-                  {field.multiline ? (
+                  {field.helpText && <small>{field.helpText}</small>}
+                  {field.options ? (
+                    <select
+                      value={values[field.key] || ""}
+                      onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                    >
+                      <option value="">Belum diisi</option>
+                      {field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                  ) : field.multiline ? (
                     <textarea
                       value={values[field.key] || ""}
                       onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}

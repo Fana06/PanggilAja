@@ -29,7 +29,15 @@ router.get("/summary", authenticate, requireActiveAccount, asyncHandler(async (r
     todayEnd.setDate(todayEnd.getDate() + 1);
     const [totalBookings, pendingBookings, acceptedBookings, inProgressBookings, completed, todayBookings, revenue] = await Promise.all([
       prisma.booking.count({ where: { mitraId: req.user.id } }),
-      prisma.booking.count({ where: { mitraId: req.user.id, status: "PENDING" } }),
+      prisma.booking.count({
+        where: {
+          status: "PENDING",
+          OR: [
+            { mitraId: req.user.id },
+            { offers: { some: { mitraId: req.user.id, status: "PENDING" } } }
+          ]
+        }
+      }),
       prisma.booking.count({ where: { mitraId: req.user.id, status: "ACCEPTED" } }),
       prisma.booking.count({ where: { mitraId: req.user.id, status: "IN_PROGRESS" } }),
       prisma.booking.count({ where: { mitraId: req.user.id, status: "COMPLETED" } }),

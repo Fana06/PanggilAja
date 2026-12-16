@@ -28,7 +28,7 @@ export function MetricCard({ label, value, note, icon = "activity", accent = "mi
 }
 
 const statusLabels = {
-  ACTIVE: "Aktif", PENDING: "Menunggu mitra", REJECTED: "Ditolak", SUSPENDED: "Ditangguhkan",
+  ACTIVE: "Aktif", PENDING: "Menunggu mitra", REJECTED: "Ditolak", EXPIRED: "Kedaluwarsa", SUSPENDED: "Ditangguhkan",
   APPROVED: "Disetujui", ACCEPTED: "Diterima", IN_PROGRESS: "Dikerjakan",
   AWAITING_CONFIRMATION: "Menunggu konfirmasi", COMPLETED: "Selesai", CANCELLED: "Dibatalkan"
 };
@@ -41,6 +41,7 @@ export const bookingStatusFilters = [
   { status: "AWAITING_CONFIRMATION", label: "Menunggu konfirmasi" },
   { status: "COMPLETED", label: "Selesai" },
   { status: "REJECTED", label: "Ditolak" },
+  { status: "EXPIRED", label: "Kedaluwarsa" },
   { status: "CANCELLED", label: "Dibatalkan" }
 ];
 

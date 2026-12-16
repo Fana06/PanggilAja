@@ -56,7 +56,7 @@ export default function LoginPage() {
             <label className="field-label">Password
               <PasswordField autoComplete="current-password" placeholder="Masukkan password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={1} />
             </label>
-            <div className="form-between"><span className="muted-link">Sesi dilindungi dan berakhir otomatis setelah 8 jam.</span><span className="muted-link" title="Hubungi administrator untuk bantuan akun">Butuh bantuan?</span></div>
+            <div className="form-between"><span className="muted-link">Sesi dilindungi dan berakhir otomatis setelah 8 jam.</span><Link className="muted-link" to="/support">Butuh bantuan?</Link></div>
             <button className="button button-primary button-full" type="submit" disabled={submitting}>{submitting ? "Memeriksa akun..." : "Masuk ke PanggilAja"}<span>→</span></button>
           </form>
           <div className="auth-divider"><span />atau<span /></div>
