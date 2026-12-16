@@ -51,12 +51,22 @@ router.get("/summary", authenticate, requireActiveAccount, asyncHandler(async (r
     return res.json({ summary: { totalBookings, pendingBookings, acceptedBookings, inProgressBookings, todayBookings, completedBookings: completed, grossCompletedValue: toNumber(revenue._sum.totalPrice) || 0, walletBalance: toNumber(wallet?.balance) || 0, withdrawals: withdrawals.map((item) => ({ ...item, amount: toNumber(item.amount) })) } });
   }
 
-  const [totalBookings, waitingBookings, completedBookings] = await Promise.all([
-    prisma.booking.count({ where: { customerId: req.user.id } }),
-    prisma.booking.count({ where: { customerId: req.user.id, status: { in: ["PENDING", "ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION"] } } }),
-    prisma.booking.count({ where: { customerId: req.user.id, status: "COMPLETED" } })
+  const customerId = req.user.id;
+  const [totalBookings, waitingBookings, completedBookings, needsPayment, awaitingConfirmation, needsReview] = await Promise.all([
+    prisma.booking.count({ where: { customerId } }),
+    prisma.booking.count({ where: { customerId, status: { in: ["PENDING", "ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION"] } } }),
+    prisma.booking.count({ where: { customerId, status: "COMPLETED" } }),
+    prisma.booking.count({
+      where: {
+        customerId,
+        status: { in: ["PENDING", "ACCEPTED"] },
+        OR: [{ payment: { is: null } }, { payment: { is: { status: "REJECTED" } } }]
+      }
+    }),
+    prisma.booking.count({ where: { customerId, status: "AWAITING_CONFIRMATION" } }),
+    prisma.booking.count({ where: { customerId, status: "COMPLETED", review: { is: null } } })
   ]);
-  return res.json({ summary: { totalBookings, waitingBookings, completedBookings } });
+  return res.json({ summary: { totalBookings, waitingBookings, completedBookings, needsPayment, awaitingConfirmation, needsReview } });
 }));
 
 router.post("/wallet/withdraw", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {

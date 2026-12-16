@@ -12,12 +12,13 @@ import {
   storagePath,
   uploadBookingPhotos,
   uploadPaymentProof,
+  uploadReviewPhotos,
   validateFileSignature
 } from "../utils/fileStorage.js";
 import { createReadStream } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { calculateAddonFee, calculateBaseTariff, roundTransportationFee } from "../utils/pricing.js";
-import { bookingInput } from "../utils/bookingValidation.js";
+import { bookingInput, validateBookingSchedule } from "../utils/bookingValidation.js";
 import { mitraIsAvailable } from "../utils/bookingMatching.js";
 import { createMatchingOffers } from "../utils/bookingOffers.js";
 
@@ -105,9 +106,8 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
 
   const scheduledAt = parseDate(input.scheduledAt);
   if (!scheduledAt) return res.status(400).json({ message: "Tanggal dan jadwal pemesanan tidak valid." });
-  if (scheduledAt.getTime() <= Date.now()) {
-    return res.status(400).json({ message: "Jadwal pemesanan harus berada di masa mendatang." });
-  }
+  const scheduleError = validateBookingSchedule(scheduledAt);
+  if (scheduleError) return res.status(400).json({ message: scheduleError });
 
   const roomArea = input.roomLength * input.roomWidth;
   const result = await prisma.$transaction(async (tx) => {
@@ -620,8 +620,11 @@ router.post("/:id/payment-proof", authenticate, authorize("CUSTOMER"), requireAc
   const file = req.file;
   let persisted = false;
   let previousStorageKey = null;
-  if (!file) return res.status(400).json({ message: "Unggah bukti pembayaran." });
+  if (!file) return res.status(400).json({ message: "Unggah foto bukti pembayaran (JPG, JPEG, atau PNG)." });
   try {
+    if (file.size <= 0) {
+      return res.status(400).json({ message: "File bukti pembayaran kosong. Pilih foto lain." });
+    }
     if (!await validateFileSignature(file)) {
       return res.status(400).json({ message: "Isi file bukti pembayaran tidak sesuai dengan format yang didukung." });
     }
@@ -696,13 +699,18 @@ router.get("/:id/payment-proof", authenticate, asyncHandler(async (req, res) => 
 }));
 
 router.post("/:id/claim", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID pesanan tidak valid." });
   const input = z.object({
-    type: z.enum(["KERUSAKAN", "KEHILANGAN", "KEBERSIHAN"]),
-    description: z.string().trim().min(10).max(1000)
-  }).parse(req.body);
+    type: z.enum(["KERUSAKAN", "KEHILANGAN", "KEBERSIHAN"], { message: "Pilih jenis klaim." }),
+    description: z.string().trim()
+      .min(10, "Penjelasan klaim minimal 10 karakter.")
+      .max(1000, "Penjelasan klaim maksimal 1000 karakter.")
+  }).strict().parse(req.body);
   const booking = await prisma.booking.findFirst({ where: { id: req.params.id, customerId: req.user.id } });
   if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
   if (booking.status !== "COMPLETED") return res.status(409).json({ message: "Klaim hanya dapat diajukan untuk pesanan selesai." });
+  const openClaim = await prisma.claim.findFirst({ where: { bookingId: booking.id, type: input.type, status: "OPEN" }, select: { code: true } });
+  if (openClaim) return res.status(409).json({ message: `Klaim jenis ini masih diproses dengan kode ${openClaim.code}.` });
   const hours = (Date.now() - booking.updatedAt.getTime()) / 3600000;
   if (input.type === "KEBERSIHAN" ? hours > 1 : hours > 24) {
     return res.status(409).json({ message: "Batas waktu pengajuan klaim pesanan telah berakhir." });
@@ -716,6 +724,7 @@ router.post("/:id/claim", authenticate, authorize("CUSTOMER"), requireActiveAcco
 }));
 
 router.patch("/:id/confirm", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID pesanan tidak valid." });
   const booking = await prisma.booking.findFirst({ where: { id: req.params.id, customerId: req.user.id } });
   if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
   if (booking.status !== "AWAITING_CONFIRMATION") return res.status(409).json({ message: "Pesanan belum menunggu konfirmasi." });
@@ -795,7 +804,17 @@ router.patch("/:id/cancel", authenticate, authorize("CUSTOMER"), requireActiveAc
   res.json({ booking: serializeBooking(updated), message: "Pesanan berhasil dibatalkan." });
 }));
 
-router.post("/:id/review", authenticate, authorize("CUSTOMER"), requireActiveAccount, (req, res, next) => uploadBookingPhotos(req, res, next), asyncHandler(async (req, res) => {
+router.post("/:id/review", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res, next) => {
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID pesanan tidak valid." });
+  const booking = await prisma.booking.findFirst({
+    where: { id: req.params.id, customerId: req.user.id },
+    select: { status: true, review: { select: { id: true } } }
+  });
+  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+  if (booking.status !== "COMPLETED") return res.status(409).json({ message: "Ulasan hanya dapat diberikan untuk pesanan selesai." });
+  if (booking.review) return res.status(409).json({ message: "Anda sudah memberikan ulasan untuk pesanan ini." });
+  next();
+}), (req, res, next) => uploadReviewPhotos(req, res, next), asyncHandler(async (req, res) => {
   const files = req.files || [];
   let persisted = false;
   try {
@@ -810,7 +829,7 @@ router.post("/:id/review", authenticate, authorize("CUSTOMER"), requireActiveAcc
     const input = z.object({
       rating: z.coerce.number().int().min(1).max(5),
       tags: tagsSchema,
-      comment: z.string().trim().max(1000).optional().default("")
+      comment: z.string().trim().max(1000, "Komentar maksimal 1000 karakter.").optional().default("")
     }).superRefine((data, context) => {
       for (const tag of data.tags) {
         if (!reviewTagsByRating[data.rating].includes(tag)) {
@@ -821,6 +840,9 @@ router.post("/:id/review", authenticate, authorize("CUSTOMER"), requireActiveAcc
     }).parse(req.body);
     if (files.length > 5) return res.status(400).json({ message: "Maksimal 5 foto ulasan dapat diunggah." });
     for (const file of files) {
+      if (file.size <= 0) {
+        return res.status(400).json({ message: `File ${safeOriginalName(file.originalname)} kosong. Pilih foto lain.` });
+      }
       if (!await validateFileSignature(file)) {
         return res.status(400).json({ message: `Isi file ${safeOriginalName(file.originalname)} tidak sesuai dengan format gambar.` });
       }

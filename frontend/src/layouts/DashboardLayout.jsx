@@ -4,6 +4,14 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
 import { BrandMark, Icon } from "../components/Icons";
 import { Button, ConfirmDialog } from "../components/UI";
+import { CUSTOMER_SUMMARY_EVENT } from "../hooks/useModalBehavior";
+
+const customerShortcuts = [
+  { key: "PAYMENT", label: "Perlu dibayar", hint: "Unggah bukti pembayaran", countKey: "needsPayment", tone: "amber" },
+  { key: "AWAITING_CONFIRMATION", label: "Menunggu konfirmasi", hint: "Periksa hasil pekerjaan", countKey: "awaitingConfirmation", tone: "blue" },
+  { key: "REVIEW", label: "Perlu ulasan", hint: "Nilai layanan Mitra", countKey: "needsReview", tone: "green" },
+  { key: "", label: "Semua pesanan", hint: "Riwayat lengkap", countKey: "totalBookings", tone: "neutral" }
+];
 
 const menus = {
   ADMIN: [
@@ -42,6 +50,8 @@ export default function DashboardLayout() {
   const [notificationLoading, setNotificationLoading] = useState(false);
   const [notificationError, setNotificationError] = useState("");
   const [busyNotificationId, setBusyNotificationId] = useState(null);
+  const [customerSummary, setCustomerSummary] = useState(null);
+  const isCustomer = user.role === "CUSTOMER";
 
   const isRestrictedMitra = user.role === "MITRA"
     && (user.status !== "ACTIVE" || user.mitraProfile?.verificationStatus !== "APPROVED");
@@ -58,7 +68,39 @@ export default function DashboardLayout() {
   useEffect(() => {
     setMobileOpen(false);
     setNotificationOpen(false);
-  }, [location.pathname]);
+  }, [location.pathname, location.search, location.hash]);
+
+  // Ringkasan pesanan customer untuk pintasan "perlu tindakan" di menu.
+  useEffect(() => {
+    if (!isCustomer) return undefined;
+    let cancelled = false;
+    const loadSummary = async () => {
+      try {
+        const result = await api("/dashboard/summary");
+        if (!cancelled) setCustomerSummary(result.summary || null);
+      } catch {
+        if (!cancelled) setCustomerSummary(null);
+      }
+    };
+    loadSummary();
+    window.addEventListener(CUSTOMER_SUMMARY_EVENT, loadSummary);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(CUSTOMER_SUMMARY_EVENT, loadSummary);
+    };
+  }, [isCustomer, location.pathname]);
+
+  // Escape menutup menu samping di HP.
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const onKeyDown = (event) => { if (event.key === "Escape") setMobileOpen(false); };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
+  const customerActionCount = customerSummary
+    ? (customerSummary.needsPayment || 0) + (customerSummary.awaitingConfirmation || 0) + (customerSummary.needsReview || 0)
+    : 0;
 
   const loadNotifications = async () => {
     setNotificationLoading(true);
@@ -114,12 +156,22 @@ export default function DashboardLayout() {
     <div className="app-shell">
       {mobileOpen && <button className="mobile-backdrop" aria-label="Tutup menu" onClick={() => setMobileOpen(false)} />}
       <aside className={`sidebar ${user.role === "CUSTOMER" ? "customer-sidebar" : ""} ${user.role === "MITRA" ? "mitra-sidebar" : ""} ${isRestrictedMitra ? "restricted-mitra-sidebar" : ""} ${mobileOpen ? "open" : ""}`}>
-        <Link className="brand-lockup" to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
-          <BrandMark />
-          <span><strong>panggil<span>aja</span></strong></span>
-        </Link>
-        <div className="workspace-label">WORKSPACE</div>
-        <div className="role-switcher"><span className="role-dot" />{roleLabels[user.role]}</div>
+        <div className="sidebar-brand-row">
+          <Link className="brand-lockup" to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
+            <BrandMark />
+            <span><strong>panggil<span>aja</span></strong></span>
+          </Link>
+          {isCustomer && <button type="button" className="close-button customer-drawer-close" onClick={() => setMobileOpen(false)} aria-label="Tutup menu">×</button>}
+        </div>
+        {isCustomer ? <div className="customer-drawer-profile">
+          <span className="avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
+          <span className="sidebar-user-copy"><strong>{user.name}</strong><small>{user.email}</small></span>
+          <Link to="/profile" className="customer-drawer-edit">Ubah profil</Link>
+        </div> : <>
+          <div className="workspace-label">WORKSPACE</div>
+          <div className="role-switcher"><span className="role-dot" />{roleLabels[user.role]}</div>
+        </>}
+        {isCustomer && <Link to="/customer#katalog-layanan" className="button button-primary customer-drawer-cta">+ Pesan Layanan</Link>}
         <nav className="side-nav" id="primary-navigation" aria-label="Navigasi utama">
           <div className="nav-caption">{isRestrictedMitra ? "AKUN" : "MENU UTAMA"}</div>
           {menuItems.map((item) => (
@@ -128,6 +180,16 @@ export default function DashboardLayout() {
             </NavLink>
           ))}
         </nav>
+        {isCustomer && <nav className="customer-shortcuts" aria-label="Pintasan pesanan">
+          <div className="nav-caption">PESANAN SAYA</div>
+          {customerShortcuts.map((item) => {
+            const count = customerSummary?.[item.countKey] ?? null;
+            return <Link key={item.key || "ALL"} to={item.key ? `/customer/bookings?filter=${item.key}` : "/customer/bookings"} className={`customer-shortcut ${item.tone} ${count > 0 && item.key ? "has-count" : ""}`}>
+              <span className="customer-shortcut-copy"><strong>{item.label}</strong><small>{item.hint}</small></span>
+              {count !== null && <span className="customer-shortcut-count">{count}</span>}
+            </Link>;
+          })}
+        </nav>}
         <div className="sidebar-bottom">
           <div className="sidebar-user">
             <span className="avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
@@ -153,8 +215,9 @@ export default function DashboardLayout() {
       <main className={`main-area ${user.role === "CUSTOMER" ? "customer-main-area" : ""} ${user.role === "MITRA" ? "mitra-main-area" : ""}`}>
         <header className="topbar">
           <div className="topbar-left">
-            <button className="mobile-menu-button" onClick={() => setMobileOpen(true)} aria-label="Buka menu navigasi" aria-controls="primary-navigation" aria-expanded={mobileOpen}>
+            <button className="mobile-menu-button" onClick={() => setMobileOpen(true)} aria-label={isCustomer && customerActionCount ? `Buka menu, ${customerActionCount} pesanan perlu tindakan` : "Buka menu navigasi"} aria-controls="primary-navigation" aria-expanded={mobileOpen}>
               <Icon name="menu" size={21} />
+              {isCustomer && customerActionCount > 0 && <span className="menu-attention-dot" aria-hidden="true" />}
             </button>
             <div className="breadcrumb">
               <Link to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"}>PanggilAja</Link><span>/</span><strong>{currentLabel}</strong>
@@ -192,7 +255,7 @@ export default function DashboardLayout() {
       </main>
       {user.role === "CUSTOMER" && <nav className="role-bottom-nav customer-bottom-nav" aria-label="Navigasi customer">
         <NavLink to="/customer" end aria-label="Beranda" className={({ isActive }) => isActive ? "active" : ""}><Icon name="home" size={19} /><span>Beranda</span></NavLink>
-        <NavLink to="/customer/bookings" aria-label="Pesanan saya" className={({ isActive }) => isActive ? "active" : ""}><Icon name="calendar" size={19} /><span>Pesanan Saya</span></NavLink>
+        <NavLink to="/customer/bookings" aria-label={customerActionCount ? `Pesanan saya, ${customerActionCount} perlu tindakan` : "Pesanan saya"} className={({ isActive }) => isActive ? "active" : ""}><span className="bottom-nav-icon"><Icon name="calendar" size={19} />{customerActionCount > 0 && <span className="bottom-nav-badge">{customerActionCount > 9 ? "9+" : customerActionCount}</span>}</span><span>Pesanan</span></NavLink>
         <NavLink to="/profile" aria-label="Profil" className={({ isActive }) => isActive ? "active" : ""}><Icon name="user" size={19} /><span>Profil</span></NavLink>
       </nav>}
       {user.role === "MITRA" && !isRestrictedMitra && <nav className="role-bottom-nav mitra-bottom-nav" aria-label="Navigasi Mitra">

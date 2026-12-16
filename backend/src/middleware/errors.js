@@ -20,7 +20,9 @@ export function errorHandler(error, req, res, next) {
       ? "Ukuran file maksimal 5 MB."
       : error.code === "LIMIT_FILE_COUNT"
         ? "Jumlah file melebihi batas yang diizinkan."
-        : "Unggahan file tidak valid.";
+        : error.code === "LIMIT_UNEXPECTED_FILE"
+          ? "Jumlah file melebihi batas atau nama field unggahan tidak sesuai."
+          : "Unggahan file tidak valid.";
     return res.status(400).json({ message });
   }
   if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {

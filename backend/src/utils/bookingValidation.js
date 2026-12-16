@@ -1,22 +1,56 @@
 import { z } from "zod";
 
+// Aturan jadwal pemesanan customer. Nilai yang sama dipakai frontend (BookingDialog).
+export const BOOKING_MIN_LEAD_MINUTES = 60;
+export const BOOKING_MAX_DAYS_AHEAD = 30;
+// Toleransi kecil untuk perbedaan jam perangkat customer dan server.
+const CLOCK_TOLERANCE_MINUTES = 5;
+
 export const bookingInput = z.object({
-  serviceId: z.uuid(),
-  serviceAddress: z.string().trim().min(5).max(300),
-  serviceCity: z.string().trim().min(2).max(80),
-  notes: z.string().trim().max(1000).optional().nullable(),
-  scheduledAt: z.string().datetime({ offset: true }),
-  roomLength: z.number().min(1).max(100),
-  roomWidth: z.number().min(1).max(100),
-  transportationDistance: z.number().min(0).max(1000),
-  genderPreference: z.enum(["ANY", "MALE", "FEMALE"]),
-  photoPermission: z.boolean(),
-  approved: z.literal(true),
+  serviceId: z.uuid({ message: "Layanan tidak valid." }),
+  serviceAddress: z.string().trim()
+    .min(10, "Alamat layanan minimal 10 karakter agar Mitra mudah menemukan lokasi.")
+    .max(300, "Alamat layanan maksimal 300 karakter."),
+  serviceCity: z.string().trim()
+    .min(2, "Kota / kabupaten minimal 2 karakter.")
+    .max(80, "Kota / kabupaten maksimal 80 karakter.")
+    .regex(/^[\p{L}\s.'-]+$/u, "Kota / kabupaten hanya boleh berisi huruf, spasi, titik, atau tanda hubung."),
+  notes: z.string().trim().max(1000, "Catatan maksimal 1000 karakter.").optional().nullable(),
+  scheduledAt: z.string().datetime({ offset: true, message: "Tanggal dan jam pemesanan tidak valid." }),
+  roomLength: z.number({ message: "Panjang kamar wajib diisi." }).min(1, "Panjang kamar minimal 1 meter.").max(100, "Panjang kamar maksimal 100 meter."),
+  roomWidth: z.number({ message: "Lebar kamar wajib diisi." }).min(1, "Lebar kamar minimal 1 meter.").max(100, "Lebar kamar maksimal 100 meter."),
+  transportationDistance: z.number({ message: "Jarak transportasi wajib diisi." }).min(0, "Jarak transportasi tidak boleh negatif.").max(1000, "Jarak transportasi maksimal 1000 km."),
+  genderPreference: z.enum(["ANY", "MALE", "FEMALE"], { message: "Pilih preferensi gender Mitra." }),
+  photoPermission: z.boolean({ message: "Pilih izin pengambilan foto." }),
+  approved: z.literal(true, { message: "Setujui rincian biaya sebelum membuat pesanan." }),
   addons: z.array(z.object({
     key: z.string().trim().min(2).max(80),
-    quantity: z.coerce.number().int().min(1).max(100)
+    quantity: z.coerce.number().int("Jumlah add-on harus bilangan bulat.").min(1, "Jumlah add-on minimal 1.").max(100, "Jumlah add-on maksimal 100.")
   })).max(30).refine(
     (addons) => new Set(addons.map((addon) => addon.key)).size === addons.length,
     "Add-on tidak boleh dipilih lebih dari satu kali."
   )
 }).strict();
+
+/**
+ * Mengembalikan pesan error bila jadwal tidak boleh dipesan, atau null bila valid.
+ * - Tidak boleh di masa lalu (termasuk hari kemarin).
+ * - Paling cepat BOOKING_MIN_LEAD_MINUTES dari sekarang.
+ * - Paling lambat BOOKING_MAX_DAYS_AHEAD hari ke depan.
+ */
+export function validateBookingSchedule(scheduledAt, now = new Date()) {
+  if (!(scheduledAt instanceof Date) || Number.isNaN(scheduledAt.getTime())) {
+    return "Tanggal dan jam pemesanan tidak valid.";
+  }
+  const diffMinutes = (scheduledAt.getTime() - now.getTime()) / 60000;
+  if (diffMinutes <= 0) {
+    return "Jadwal pemesanan sudah lewat. Pilih tanggal dan jam di masa mendatang.";
+  }
+  if (diffMinutes < BOOKING_MIN_LEAD_MINUTES - CLOCK_TOLERANCE_MINUTES) {
+    return `Jadwal paling cepat ${BOOKING_MIN_LEAD_MINUTES} menit dari sekarang agar Mitra sempat bersiap.`;
+  }
+  if (diffMinutes > BOOKING_MAX_DAYS_AHEAD * 24 * 60) {
+    return `Jadwal paling lambat ${BOOKING_MAX_DAYS_AHEAD} hari dari sekarang.`;
+  }
+  return null;
+}

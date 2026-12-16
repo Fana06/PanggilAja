@@ -1,40 +1,125 @@
 import { useEffect, useRef, useState } from "react";
 import { api, formatCurrency } from "../services/api";
-import { Alert, Button } from "./UI";
+import { Alert, Button, ConfirmDialog } from "./UI";
+import SchedulePicker from "./customer/SchedulePicker";
+import { combineSchedule, scheduleError } from "../utils/bookingSchedule";
+
+const emptyForm = {
+  serviceAddress: "", serviceCity: "", scheduleDate: "", scheduleTime: "", notes: "", roomLength: "", roomWidth: "",
+  transportationDistance: "", genderPreference: "", photoPermission: null,
+  addons: {}, approved: false
+};
+
+const cityPattern = /^[\p{L}\s.'-]+$/u;
+const MAX_ADDON_QUANTITY = 100;
+
+function numberError(value, { label, min, max }) {
+  if (value === "" || value === null || value === undefined) return `${label} wajib diisi.`;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return `${label} harus berupa angka.`;
+  if (number < min) return `${label} minimal ${String(min).replace(".", ",")}.`;
+  if (number > max) return `${label} maksimal ${max}.`;
+  return "";
+}
+
+/** Validasi seluruh formulir pemesanan; mengembalikan objek { namaField: pesan }. */
+export function validateBookingForm(form, now = new Date()) {
+  const errors = {};
+  const address = form.serviceAddress.trim();
+  if (!address) errors.serviceAddress = "Alamat layanan wajib diisi.";
+  else if (address.length < 10) errors.serviceAddress = "Alamat minimal 10 karakter. Sertakan nama jalan dan nomor rumah.";
+
+  const city = form.serviceCity.trim();
+  if (!city) errors.serviceCity = "Kota / kabupaten wajib diisi.";
+  else if (city.length < 2) errors.serviceCity = "Kota / kabupaten minimal 2 huruf.";
+  else if (!cityPattern.test(city)) errors.serviceCity = "Gunakan huruf saja, contoh: Yogyakarta atau Kab. Sleman.";
+
+  const length = numberError(form.roomLength, { label: "Panjang kamar", min: 1, max: 100 });
+  if (length) errors.roomLength = length;
+  const width = numberError(form.roomWidth, { label: "Lebar kamar", min: 1, max: 100 });
+  if (width) errors.roomWidth = width;
+  const distance = numberError(form.transportationDistance, { label: "Jarak", min: 0, max: 1000 });
+  if (distance) errors.transportationDistance = distance;
+
+  const schedule = scheduleError(form.scheduleDate, form.scheduleTime, now);
+  if (schedule) errors.schedule = schedule;
+
+  if (!form.genderPreference) errors.genderPreference = "Pilih preferensi gender Mitra.";
+  if (form.photoPermission === null) errors.photoPermission = "Pilih apakah Mitra boleh mengambil foto pekerjaan.";
+  if (form.notes.length > 1000) errors.notes = "Catatan maksimal 1000 karakter.";
+  if (Object.values(form.addons).some((quantity) => quantity !== "" && (!Number.isInteger(Number(quantity)) || Number(quantity) < 0 || Number(quantity) > MAX_ADDON_QUANTITY))) {
+    errors.addons = `Jumlah add-on harus bilangan bulat 0–${MAX_ADDON_QUANTITY}.`;
+  }
+  if (!form.approved) errors.approved = "Centang persetujuan rincian biaya untuk melanjutkan.";
+  return errors;
+}
+
+const fieldOrder = ["serviceAddress", "serviceCity", "roomLength", "roomWidth", "transportationDistance", "schedule", "genderPreference", "addons", "photoPermission", "notes", "approved"];
+
+function FieldError({ id, message }) {
+  if (!message) return null;
+  return <span className="customer-field-error" id={id} role="alert">{message}</span>;
+}
 
 export default function BookingDialog({ service, addons = [], onClose, onCreated }) {
-  const [form, setForm] = useState({
-    serviceAddress: "", serviceCity: "", scheduledAt: "", notes: "", roomLength: "", roomWidth: "",
-    transportationDistance: "", genderPreference: "", photoPermission: null,
-    addons: {}, approved: false
-  });
+  const [form, setForm] = useState(emptyForm);
+  const [touched, setTouched] = useState({});
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const backdropRef = useRef(null);
+  const scrollRef = useRef(null);
+
+  const errors = validateBookingForm(form);
+  const showError = (name) => (submitted || touched[name]) ? errors[name] : "";
+  const touch = (name) => setTouched((current) => ({ ...current, [name]: true }));
+  const update = (patch) => setForm((current) => ({ ...current, ...patch }));
+  const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm);
+
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  };
+
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const visualViewport = window.visualViewport;
-    if (!visualViewport) {
-      return () => { document.body.style.overflow = previousOverflow; };
-    }
     const setViewport = (height) => {
       backdropRef.current?.style.setProperty("--booking-viewport-height", `${height}px`);
-      backdropRef.current?.style.setProperty("--booking-viewport-top", `${visualViewport.offsetTop}px`);
+      backdropRef.current?.style.setProperty("--booking-viewport-top", `${visualViewport?.offsetTop || 0}px`);
     };
     const updateViewport = () => setViewport(visualViewport.height);
     const updateWindowViewport = () => setViewport(window.innerHeight);
-    updateViewport();
-    window.addEventListener("resize", updateWindowViewport);
-    visualViewport.addEventListener("resize", updateViewport);
-    visualViewport.addEventListener("scroll", updateViewport);
+    if (visualViewport) {
+      updateViewport();
+      window.addEventListener("resize", updateWindowViewport);
+      visualViewport.addEventListener("resize", updateViewport);
+      visualViewport.addEventListener("scroll", updateViewport);
+    }
     return () => {
-      window.removeEventListener("resize", updateWindowViewport);
-      visualViewport.removeEventListener("resize", updateViewport);
-      visualViewport.removeEventListener("scroll", updateViewport);
+      if (visualViewport) {
+        window.removeEventListener("resize", updateWindowViewport);
+        visualViewport.removeEventListener("resize", updateViewport);
+        visualViewport.removeEventListener("scroll", updateViewport);
+      }
       document.body.style.overflow = previousOverflow;
     };
   }, []);
+
+  // Escape menutup formulir (dengan konfirmasi bila sudah diisi).
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !document.querySelector(".confirm-dialog")) requestCloseRef.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const roomArea = Number(form.roomLength || 0) * Number(form.roomWidth || 0);
   const roundingIncrement = Number(service.roundingIncrement ?? 500);
   const rawCleaningFee = Number(service.basePrice) + Number(service.areaRate) * roomArea;
@@ -60,20 +145,42 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
     return sum + fee;
   }, 0);
   const totalEstimate = baseCleaningFee + addonFee + transportationFee;
+
+  const setAddonQuantity = (key, value) => {
+    const digits = String(value).replace(/[^\d]/g, "");
+    const quantity = digits === "" ? "" : String(Math.min(MAX_ADDON_QUANTITY, Number(digits)));
+    setForm((current) => ({ ...current, addons: { ...current.addons, [key]: quantity } }));
+  };
+
+  const focusFirstError = (currentErrors) => {
+    const first = fieldOrder.find((name) => currentErrors[name]);
+    if (!first) return;
+    window.requestAnimationFrame(() => {
+      const target = scrollRef.current?.querySelector(`[data-field="${first}"]`);
+      target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      target?.querySelector("input, select, textarea, button:not(:disabled)")?.focus({ preventScroll: true });
+    });
+  };
+
   const submit = async (event) => {
-    event.preventDefault(); setError("");
-    if (form.photoPermission === null) {
-      setError("Pilih apakah Mitra diizinkan mengambil foto pekerjaan.");
+    event.preventDefault();
+    setError("");
+    setSubmitted(true);
+    const currentErrors = validateBookingForm(form);
+    if (Object.keys(currentErrors).length) {
+      setError("Masih ada data yang belum lengkap atau tidak valid. Periksa kolom bertanda merah.");
+      focusFirstError(currentErrors);
       return;
     }
+    const scheduledAt = combineSchedule(form.scheduleDate, form.scheduleTime);
     setSaving(true);
     try {
       const body = {
         serviceId: service.id,
-        serviceAddress: form.serviceAddress,
-        serviceCity: form.serviceCity,
-        notes: form.notes,
-        scheduledAt: new Date(form.scheduledAt).toISOString(),
+        serviceAddress: form.serviceAddress.trim(),
+        serviceCity: form.serviceCity.trim(),
+        notes: form.notes.trim(),
+        scheduledAt: scheduledAt.toISOString(),
         roomLength: Number(form.roomLength),
         roomWidth: Number(form.roomWidth),
         transportationDistance: Number(form.transportationDistance),
@@ -83,44 +190,140 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
         addons: Object.entries(form.addons).filter(([, quantity]) => Number(quantity) > 0).map(([key, quantity]) => ({ key, quantity: Number(quantity) }))
       };
       const result = await api("/bookings", { method: "POST", body });
-      onCreated(result.message, result.matchingStatus);
-    } catch (err) { setError(err.message); }
-    finally { setSaving(false); }
+      onCreated(result);
+    } catch (err) {
+      setError(err.message);
+      scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    } finally { setSaving(false); }
   };
-  return <div ref={backdropRef} className="modal-backdrop booking-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+
+  const inputProps = (name) => ({
+    onBlur: () => touch(name),
+    "aria-invalid": showError(name) ? true : undefined,
+    "aria-describedby": showError(name) ? `booking-${name}-error` : undefined
+  });
+
+  return <div ref={backdropRef} className="modal-backdrop booking-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
     <section className="modal-card booking-modal" role="dialog" aria-modal="true" aria-labelledby="booking-modal-title">
-      <div className="modal-header"><div><div className="eyebrow">BUAT PEMESANAN</div><h2 id="booking-modal-title">{service.title}</h2></div><button type="button" className="close-button" aria-label="Tutup formulir pemesanan" onClick={onClose} disabled={saving}>×</button></div>
-      <div className="booking-quote"><span>Estimasi biaya layanan</span><strong>{roomArea ? formatCurrency(totalEstimate) : "Masukkan ukuran kamar"}</strong></div>
-      <Alert type="error">{error}</Alert>
-      <form className="booking-form" onSubmit={submit}>
-        <div className="booking-form-scroll form-stack">
-          <label className="field-label">Alamat layanan <span className="required-indicator">*</span><textarea rows={2} maxLength={300} value={form.serviceAddress} onChange={(e) => setForm({ ...form, serviceAddress: e.target.value })} placeholder="Masukkan alamat lengkap lokasi layanan" required minLength={5} /></label>
-          <label className="field-label">Kota / Kabupaten layanan <span className="required-indicator">*</span><input value={form.serviceCity} onChange={(e) => setForm({ ...form, serviceCity: e.target.value })} placeholder="Contoh: Yogyakarta" required minLength={2} maxLength={80} /></label>
-          <div className="form-grid-three">
-            <label className="field-label">Panjang kamar (m) <span className="required-indicator">*</span><input type="number" min="1" max="100" step="0.1" value={form.roomLength} onChange={(e) => setForm({ ...form, roomLength: e.target.value })} required /></label>
-            <label className="field-label">Lebar kamar (m) <span className="required-indicator">*</span><input type="number" min="1" max="100" step="0.1" value={form.roomWidth} onChange={(e) => setForm({ ...form, roomWidth: e.target.value })} required /></label>
-            <label className="field-label">Jarak transportasi (km) <span className="required-indicator">*</span><input type="number" min="0" max="1000" step="0.1" value={form.transportationDistance} onChange={(e) => setForm({ ...form, transportationDistance: e.target.value })} required /></label>
-          </div>
-          <label className="field-label">Preferensi gender Mitra <span className="required-indicator">*</span><select value={form.genderPreference} onChange={(e) => setForm({ ...form, genderPreference: e.target.value })} required><option value="">Pilih preferensi</option><option value="ANY">Tidak ada preferensi</option><option value="MALE">Mitra laki-laki</option><option value="FEMALE">Mitra perempuan</option></select></label>
-          {addons.length > 0 && <fieldset className="form-stack"><legend className="field-label">Add-on <span className="field-optional">(opsional; isi jumlah jika memilih)</span></legend>{addons.map((addon) => <label className="field-label" key={addon.key}>{addon.name}<small>{addon.description}</small><input type="number" min="0" max="100" value={form.addons[addon.key] ?? ""} onChange={(e) => setForm((current) => ({ ...current, addons: { ...current.addons, [addon.key]: e.target.value } }))} aria-label={`Jumlah ${addon.name}`} /></label>)}</fieldset>}
-          <fieldset className="form-stack booking-photo-permission"><legend className="field-label">Izin pengambilan foto <span className="required-indicator">*</span></legend><label className="check-label"><input type="radio" name="photoPermission" checked={form.photoPermission === true} onChange={() => setForm({ ...form, photoPermission: true })} required /> Saya mengizinkan foto pekerjaan</label><label className="check-label"><input type="radio" name="photoPermission" checked={form.photoPermission === false} onChange={() => setForm({ ...form, photoPermission: false })} required /> Saya tidak mengizinkan foto pekerjaan</label></fieldset>
-          <label className="field-label">Jadwal yang diinginkan <span className="required-indicator">*</span><input type="datetime-local" value={form.scheduledAt} onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })} min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000 + 60000).toISOString().slice(0, 16)} required /></label>
-          <label className="field-label">Catatan untuk mitra <span className="field-optional">(opsional)</span><textarea rows={3} maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Jelaskan kebutuhan atau detail tambahan..." /></label>
+      <div className="modal-header"><div><div className="eyebrow">BUAT PEMESANAN</div><h2 id="booking-modal-title">{service.title}</h2></div><button type="button" className="close-button" aria-label="Tutup formulir pemesanan" onClick={requestClose} disabled={saving}>×</button></div>
+      <form className="booking-form" onSubmit={submit} noValidate>
+        <div className="booking-form-scroll form-stack" ref={scrollRef}>
+          <Alert type="error">{error}</Alert>
+
+          <fieldset className="booking-section">
+            <legend><span>1</span>Lokasi layanan</legend>
+            <label className="field-label" data-field="serviceAddress">Alamat lengkap <span className="required-indicator">*</span>
+              <textarea rows={2} maxLength={300} value={form.serviceAddress} onChange={(e) => update({ serviceAddress: e.target.value })} placeholder="Contoh: Jl. Kaliurang Km 5 No. 12, RT 03/RW 04" autoComplete="street-address" {...inputProps("serviceAddress")} />
+              <FieldError id="booking-serviceAddress-error" message={showError("serviceAddress")} />
+            </label>
+            <label className="field-label" data-field="serviceCity">Kota / Kabupaten <span className="required-indicator">*</span>
+              <input value={form.serviceCity} onChange={(e) => update({ serviceCity: e.target.value })} placeholder="Contoh: Yogyakarta" maxLength={80} autoComplete="address-level2" {...inputProps("serviceCity")} />
+              <FieldError id="booking-serviceCity-error" message={showError("serviceCity")} />
+            </label>
+          </fieldset>
+
+          <fieldset className="booking-section">
+            <legend><span>2</span>Detail ruangan</legend>
+            <div className="booking-grid-two">
+              <label className="field-label" data-field="roomLength">Panjang kamar <span className="required-indicator">*</span>
+                <span className="input-suffix"><input type="number" inputMode="decimal" min="1" max="100" step="0.1" value={form.roomLength} onChange={(e) => update({ roomLength: e.target.value })} placeholder="4" {...inputProps("roomLength")} /><span>m</span></span>
+                <FieldError id="booking-roomLength-error" message={showError("roomLength")} />
+              </label>
+              <label className="field-label" data-field="roomWidth">Lebar kamar <span className="required-indicator">*</span>
+                <span className="input-suffix"><input type="number" inputMode="decimal" min="1" max="100" step="0.1" value={form.roomWidth} onChange={(e) => update({ roomWidth: e.target.value })} placeholder="3" {...inputProps("roomWidth")} /><span>m</span></span>
+                <FieldError id="booking-roomWidth-error" message={showError("roomWidth")} />
+              </label>
+            </div>
+            {roomArea > 0 && !errors.roomLength && !errors.roomWidth && <small className="booking-area-note">Luas ruangan: <strong>{roomArea.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m²</strong></small>}
+            <label className="field-label" data-field="transportationDistance">Jarak lokasi dari Mitra <span className="required-indicator">*</span>
+              <span className="input-suffix"><input type="number" inputMode="decimal" min="0" max="1000" step="0.1" value={form.transportationDistance} onChange={(e) => update({ transportationDistance: e.target.value })} placeholder="0" {...inputProps("transportationDistance")} /><span>km</span></span>
+              <small className="booking-field-hint">Gratis ongkos untuk 2 km pertama, selanjutnya Rp2.000/km.</small>
+              <FieldError id="booking-transportationDistance-error" message={showError("transportationDistance")} />
+            </label>
+          </fieldset>
+
+          <fieldset className="booking-section" data-field="schedule">
+            <legend><span>3</span>Jadwal layanan <span className="required-indicator">*</span></legend>
+            <SchedulePicker
+              date={form.scheduleDate}
+              time={form.scheduleTime}
+              disabled={saving}
+              error={showError("schedule")}
+              onChange={({ date, time }) => { update({ scheduleDate: date, scheduleTime: time }); if (time) touch("schedule"); }}
+            />
+            <FieldError id="booking-schedule-error" message={showError("schedule")} />
+          </fieldset>
+
+          <fieldset className="booking-section">
+            <legend><span>4</span>Preferensi</legend>
+            <label className="field-label" data-field="genderPreference">Preferensi gender Mitra <span className="required-indicator">*</span>
+              <select value={form.genderPreference} onChange={(e) => { update({ genderPreference: e.target.value }); touch("genderPreference"); }} {...inputProps("genderPreference")}><option value="">Pilih preferensi</option><option value="ANY">Tidak ada preferensi</option><option value="MALE">Mitra laki-laki</option><option value="FEMALE">Mitra perempuan</option></select>
+              <FieldError id="booking-genderPreference-error" message={showError("genderPreference")} />
+            </label>
+
+            <div className="booking-choice-group" data-field="photoPermission" role="radiogroup" aria-labelledby="photo-permission-label">
+              <span className="field-label" id="photo-permission-label">Izin Mitra memfoto hasil pekerjaan <span className="required-indicator">*</span></span>
+              <div className="booking-choice-cards">
+                <label className={`booking-choice ${form.photoPermission === true ? "selected" : ""}`}><input type="radio" name="photoPermission" checked={form.photoPermission === true} onChange={() => { update({ photoPermission: true }); touch("photoPermission"); }} /><span><strong>Boleh difoto</strong><small>Bukti pekerjaan dikirim ke Anda</small></span></label>
+                <label className={`booking-choice ${form.photoPermission === false ? "selected" : ""}`}><input type="radio" name="photoPermission" checked={form.photoPermission === false} onChange={() => { update({ photoPermission: false }); touch("photoPermission"); }} /><span><strong>Tidak boleh</strong><small>Privasi ruangan lebih terjaga</small></span></label>
+              </div>
+              <FieldError id="booking-photoPermission-error" message={showError("photoPermission")} />
+            </div>
+
+            {addons.length > 0 && <div className="booking-addons" data-field="addons">
+              <span className="field-label">Layanan tambahan <span className="field-optional">(opsional)</span></span>
+              {addons.map((addon) => {
+                const quantity = Number(form.addons[addon.key] || 0);
+                return <div className={`booking-addon ${quantity > 0 ? "selected" : ""}`} key={addon.key}>
+                  <div className="booking-addon-copy"><strong>{addon.name}</strong>{addon.description && <small>{addon.description}</small>}<small className="booking-addon-price">{formatCurrency(addon.unitPrice)}</small></div>
+                  <div className="quantity-stepper">
+                    <button type="button" onClick={() => setAddonQuantity(addon.key, Math.max(0, quantity - 1))} disabled={quantity < 1 || saving} aria-label={`Kurangi ${addon.name}`}>−</button>
+                    <input type="text" inputMode="numeric" pattern="[0-9]*" value={form.addons[addon.key] ?? ""} placeholder="0" onChange={(e) => setAddonQuantity(addon.key, e.target.value)} aria-label={`Jumlah ${addon.name}`} />
+                    <button type="button" onClick={() => setAddonQuantity(addon.key, quantity + 1)} disabled={quantity >= MAX_ADDON_QUANTITY || saving} aria-label={`Tambah ${addon.name}`}>+</button>
+                  </div>
+                </div>;
+              })}
+              <FieldError id="booking-addons-error" message={errors.addons} />
+            </div>}
+
+            <label className="field-label" data-field="notes">Catatan untuk Mitra <span className="field-optional">(opsional)</span>
+              <textarea rows={3} maxLength={1000} value={form.notes} onChange={(e) => update({ notes: e.target.value })} placeholder="Contoh: ada hewan peliharaan, parkir di depan pagar hijau..." />
+              <small className="booking-char-count">{form.notes.length}/1000</small>
+            </label>
+          </fieldset>
+
           <section className="booking-cost-breakdown" aria-label="Rincian biaya">
             <h3>Rincian biaya</h3>
             <dl>
-              <div><dt>Tarif bersih kamar</dt><dd>{formatCurrency(baseCleaningFee)}</dd></div>
-              <div><dt>Add-on</dt><dd>{formatCurrency(addonFee)}</dd></div>
+              <div><dt>Tarif bersih kamar{roomArea > 0 ? ` (${roomArea.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m²)` : ""}</dt><dd>{formatCurrency(baseCleaningFee)}</dd></div>
+              <div><dt>Layanan tambahan</dt><dd>{formatCurrency(addonFee)}</dd></div>
               <div><dt>Ongkos perjalanan</dt><dd>{formatCurrency(transportationFee)}</dd></div>
-              <div><dt>Diskon voucher</dt><dd>{formatCurrency(0)}</dd></div>
               <div className="booking-cost-total"><dt>Total estimasi</dt><dd>{formatCurrency(totalEstimate)}</dd></div>
             </dl>
           </section>
-          <label className="check-label"><input type="checkbox" checked={form.approved} onChange={(e) => setForm({ ...form, approved: e.target.checked })} required /> Saya menyetujui rincian biaya dan membuat pesanan <span className="required-indicator">*</span></label>
-          <div className="inline-note"><span>ⓘ</span> Pembayaran dilakukan manual sebagai prototipe. Admin harus memverifikasi bukti transfer atau QRIS.</div>
+          <div data-field="approved">
+            <label className="check-label booking-approval"><input type="checkbox" checked={form.approved} onChange={(e) => { update({ approved: e.target.checked }); touch("approved"); }} aria-invalid={showError("approved") ? true : undefined} /> <span>Saya sudah memeriksa data dan menyetujui rincian biaya. <span className="required-indicator">*</span></span></label>
+            <FieldError id="booking-approved-error" message={showError("approved")} />
+          </div>
+          <div className="inline-note"><span>ⓘ</span> Pembayaran dilakukan manual (QRIS/transfer). Setelah memesan, unggah foto bukti pembayaran di menu Pesanan Saya.</div>
         </div>
-        <div className="form-actions booking-form-footer"><Button variant="secondary" onClick={onClose} disabled={saving}>Kembali</Button><Button type="submit" loading={saving} loadingLabel="Mengirim pesanan..." disabled={!form.approved}>Konfirmasi Pesanan</Button></div>
+        <div className="booking-form-footer">
+          <div className="booking-footer-total"><small>Total estimasi</small><strong>{roomArea > 0 ? formatCurrency(totalEstimate) : "—"}</strong></div>
+          <div className="booking-footer-actions">
+            <Button variant="secondary" className="booking-cancel-button" onClick={requestClose} disabled={saving}>Batal</Button>
+            <Button type="submit" loading={saving} loadingLabel="Mengirim...">Pesan Sekarang</Button>
+          </div>
+        </div>
       </form>
     </section>
+    {confirmDiscard && <ConfirmDialog
+      title="Batalkan pengisian pesanan?"
+      description="Data yang sudah Anda isi akan hilang."
+      confirmLabel="Ya, batalkan"
+      cancelLabel="Lanjut mengisi"
+      danger
+      onCancel={() => setConfirmDiscard(false)}
+      onConfirm={() => { setConfirmDiscard(false); onClose(); }}
+    />}
   </div>;
 }
