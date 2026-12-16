@@ -64,9 +64,20 @@ export default function AdminOperationsPage() {
             {item.status === "OPEN" && <><label className="field-label">Hasil keputusan<textarea rows={3} value={reason[item.id] || ""} onChange={(event) => setReason((current) => ({ ...current, [item.id]: event.target.value }))} /></label><div className="booking-actions"><Button onClick={() => decide(item.id, "RESOLVE")} loading={busyId === item.id}>Selesaikan Klaim</Button><Button variant="danger-outline" onClick={() => decide(item.id, "CANCEL")} disabled={busyId === item.id}>Batalkan Klaim</Button></div></>}
           </>}
           {tab === "withdrawals" && <>
-            <div className="booking-card-heading"><div><h2>{item.mitra?.mitraProfile?.businessName || item.mitra?.name}</h2><p>{item.mitra?.email}</p></div><StatusBadge status={item.status} /></div>
-            <div className="booking-detail-grid"><div><small>Jumlah</small><strong>{formatCurrency(item.amount)}</strong></div><div><small>Diajukan</small><strong>{formatDate(item.createdAt, true)}</strong></div></div>
-            {item.status === "PENDING" && <div className="booking-actions"><Button onClick={() => decide(item.id, "PAID")} loading={busyId === item.id}>Tandai Dibayar</Button><Button variant="danger-outline" onClick={() => decide(item.id, "REJECT")} disabled={busyId === item.id}>Tolak</Button></div>}
+            <div className="booking-card-heading"><div><h2>{item.mitra?.mitraProfile?.businessName || item.mitra?.name}</h2><p>{item.mitra?.email}</p></div><StatusBadge status={item.status} label={{ PENDING: "Menunggu transfer", PAID: "Dibayar" }[item.status]} /></div>
+            {(() => {
+              const account = item.bankName ? item : item.mitra?.payoutAccount;
+              return <div className="booking-detail-grid">
+                <div><small>Jumlah</small><strong>{formatCurrency(item.amount)}</strong></div>
+                <div><small>Diajukan</small><strong>{formatDate(item.createdAt, true)}</strong></div>
+                <div><small>Bank / e-wallet</small><strong>{account?.bankName || "Belum diisi Mitra"}</strong></div>
+                <div><small>No. rekening</small><strong>{account?.accountNumber || "-"}</strong></div>
+                <div><small>Atas nama</small><strong>{account?.accountHolder || "-"}</strong></div>
+                {item.processedAt && <div><small>Diproses</small><strong>{formatDate(item.processedAt, true)}</strong></div>}
+              </div>;
+            })()}
+            {item.status === "REJECTED" && item.rejectionReason && <p>Alasan penolakan: {item.rejectionReason}</p>}
+            {item.status === "PENDING" && <><label className="field-label">Alasan penolakan <span className="field-optional">(wajib jika ditolak)</span><textarea rows={2} value={reason[item.id] || ""} onChange={(event) => setReason((current) => ({ ...current, [item.id]: event.target.value }))} /></label><div className="booking-actions"><Button onClick={() => decide(item.id, "PAID")} loading={busyId === item.id} disabled={!(item.bankName || item.mitra?.payoutAccount)}>Tandai Dibayar</Button><Button variant="danger-outline" onClick={() => decide(item.id, "REJECT")} disabled={busyId === item.id}>Tolak</Button></div></>}
           </>}
         </div>
       </article>)}
