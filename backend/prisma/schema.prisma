@@ -130,6 +130,7 @@ model User {
   uploadedBookingPhotos BookingPhoto[]         @relation("BookingPhotoUploader")
   wallet                 MitraWallet?
   withdrawals            MitraWithdrawal[]
+  payoutAccount          MitraPayoutAccount?
   claims                 Claim[]
 
   @@index([role, status])
@@ -334,14 +335,17 @@ model MitraWalletLedger {
   id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   walletId    String                @db.Uuid
   bookingId   String?               @unique @db.Uuid
+  withdrawalId String?              @db.Uuid
   type        WalletTransactionType
   amount      Decimal               @db.Decimal(12, 2)
   description String
   createdAt   DateTime              @default(now()) @db.Timestamptz(6)
   wallet      MitraWallet           @relation(fields: [walletId], references: [id], onDelete: Cascade)
   booking     Booking?              @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  withdrawal  MitraWithdrawal?      @relation(fields: [withdrawalId], references: [id], onDelete: SetNull)
 
   @@index([walletId, createdAt])
+  @@index([withdrawalId])
   @@map("mitra_wallet_ledger")
 }
 
@@ -351,16 +355,34 @@ model MitraWithdrawal {
   mitraId     String           @db.Uuid
   amount      Decimal          @db.Decimal(12, 2)
   status      WithdrawalStatus @default(PENDING)
+  balanceReserved Boolean      @default(false)
+  bankName        String?
+  accountNumber   String?
+  accountHolder   String?
   rejectionReason String?
   processedAt DateTime?        @db.Timestamptz(6)
   createdAt   DateTime         @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime         @updatedAt @db.Timestamptz(6)
   wallet      MitraWallet      @relation(fields: [walletId], references: [id], onDelete: Restrict)
   mitra       User             @relation(fields: [mitraId], references: [id], onDelete: Restrict)
+  ledgerEntries MitraWalletLedger[]
 
   @@index([mitraId, createdAt])
   @@index([status, createdAt])
   @@map("mitra_withdrawals")
+}
+
+model MitraPayoutAccount {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mitraId       String   @unique @db.Uuid
+  bankName      String
+  accountNumber String
+  accountHolder String
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
+  mitra         User     @relation(fields: [mitraId], references: [id], onDelete: Cascade)
+
+  @@map("mitra_payout_accounts")
 }
 
 model Claim {

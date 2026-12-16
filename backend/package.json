@@ -12,7 +12,8 @@
     "db:migrate": "prisma migrate dev --config prisma.config.ts",
     "db:seed": "node prisma/seed.js",
     "db:setup": "npm run db:generate && npm run db:deploy && npm run db:seed",
-    "db:deploy": "prisma migrate deploy --config prisma.config.ts"
+    "db:deploy": "prisma migrate deploy --config prisma.config.ts",
+    "wallet:backfill": "node scripts/backfill-wallet.js"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
