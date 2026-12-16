@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatCurrency, formatDate } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { Alert, Loading, MetricCard, PageHeading, StatusBadge, Table, useFeedback } from "../../components/UI";
+import { Alert, Loading, MetricCard, StatusBadge, Table, useFeedback } from "../../components/UI";
 import { Icon } from "../../components/Icons";
+import { ServiceCartoonIcon } from "../../components/CleaningIllustrations";
 
 export default function MitraOverview() {
   const { user } = useAuth();
@@ -45,8 +46,18 @@ export default function MitraOverview() {
   };
   if (loading) return <Loading />;
   return <>
-    <PageHeading eyebrow="MITRA WORKSPACE" title={`Halo, ${user?.name || "Mitra"}.`} description="Pantau tawaran, jadwal kerja, dan status pesanan Anda." />
-    <Alert type="error" onClose={clearFeedback}>{feedback?.message}</Alert>
+    <section className="mitra-hero-banner" aria-label="Ringkasan Mitra">
+      <div className="mitra-hero-copy">
+        <span className="superapp-sparkle-pill">✦ Mitra Workspace</span>
+        <h1>Halo, {user?.name || "Mitra"}!</h1>
+        <p>Pantau tawaran masuk, jadwal kerja hari ini, dan kelola saldo pendapatan Anda dalam satu layar.</p>
+      </div>
+      <div className="mitra-hero-side">
+        <span className="mitra-hero-badge-icon"><ServiceCartoonIcon variant="promo" size={50} /></span>
+        <Link className="superapp-hero-cta" to="/mitra/bookings">Kelola Pesanan <Icon name="arrowRight" size={15} /></Link>
+      </div>
+    </section>
+    <Alert type={feedback?.type || "error"} onClose={clearFeedback}>{feedback?.message}</Alert>
     <section className="panel mitra-dashboard-bookings" aria-labelledby="mitra-next-bookings">
       <div className="panel-heading">
         <div><h2 id="mitra-next-bookings">Pesanan yang perlu ditindaklanjuti</h2><p>Prioritas pesanan dan jadwal layanan kebersihan terbaru.</p></div>
@@ -81,7 +92,26 @@ export default function MitraOverview() {
           { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> }
         ]} rows={bookings.slice(0, 5)} empty="Pesanan baru akan muncul di sini." />
       </section>
-      <section className="panel revenue-panel"><div className="revenue-top"><span>Saldo Mitra</span><span className="revenue-icon"><Icon name="activity" size={19} /></span></div><strong>{formatCurrency(stats?.walletBalance ?? 0)}</strong><p>Saldo dapat dicairkan satu kali per hari. Biaya transfer ditanggung perusahaan.</p><form className="form-stack" onSubmit={submitWithdrawal}><label className="field-label">Jumlah pencairan (Rp)<input type="number" min="1" max={stats?.walletBalance ?? 0} value={withdrawAmount} onChange={(event) => setWithdrawAmount(event.target.value)} required /></label><button className="button button-primary" type="submit" disabled={withdrawing || !(stats?.walletBalance > 0)}>{withdrawing ? "Mengajukan..." : "Ajukan Pencairan"}</button></form><div className="revenue-footer"><span>Nilai pesanan selesai</span><strong>{formatCurrency(stats?.grossCompletedValue)}</strong></div></section>
+      <section className="panel revenue-panel mitra-wallet-card">
+        <div className="mitra-wallet-header">
+          <div className="revenue-top">
+            <span>Saldo Mitra Tersedia</span>
+            <span className="revenue-icon"><Icon name="activity" size={18} /></span>
+          </div>
+          <strong>{formatCurrency(stats?.walletBalance ?? 0)}</strong>
+          <div className="mitra-wallet-chip">
+            <span>Nilai pesanan selesai</span>
+            <b>{formatCurrency(stats?.grossCompletedValue)}</b>
+          </div>
+        </div>
+        <div className="mitra-wallet-body">
+          <p>Saldo dapat dicairkan satu kali per hari. Biaya transfer ditanggung perusahaan.</p>
+          <form className="form-stack" onSubmit={submitWithdrawal}>
+            <label className="field-label">Jumlah pencairan (Rp)<input type="number" min="1" max={stats?.walletBalance ?? 0} value={withdrawAmount} onChange={(event) => setWithdrawAmount(event.target.value)} required /></label>
+            <button className="button button-primary button-pill" type="submit" disabled={withdrawing || !(stats?.walletBalance > 0)}>{withdrawing ? "Mengajukan..." : "Ajukan Pencairan"}</button>
+          </form>
+        </div>
+      </section>
     </div>
   </>;
 }
