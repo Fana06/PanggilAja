@@ -35,6 +35,73 @@ function formValues(profile, fields) {
   return Object.fromEntries(fields.map(({ key }) => [key, profile[key] ?? ""]));
 }
 
+const emptyPayoutAccount = { bankName: "", accountNumber: "", accountHolder: "" };
+
+function PayoutAccountForm() {
+  const [values, setValues] = useState(emptyPayoutAccount);
+  const [saved, setSaved] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    api("/profile/payout-account")
+      .then((result) => {
+        setSaved(result.payoutAccount);
+        if (result.payoutAccount) setValues({ bankName: result.payoutAccount.bankName, accountNumber: result.payoutAccount.accountNumber, accountHolder: result.payoutAccount.accountHolder });
+      })
+      .catch((requestError) => setError(`Rekening pencairan tidak dapat dimuat. ${requestError.message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const hasChanges = !saved || Object.keys(emptyPayoutAccount).some((key) => values[key] !== saved[key]);
+  const update = (key) => (event) => setValues((current) => ({ ...current, [key]: key === "accountNumber" ? event.target.value.replace(/\D/g, "") : event.target.value }));
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (saving || !hasChanges) return;
+    setSaving(true); setError(""); setSuccess("");
+    try {
+      const body = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]));
+      const result = await api("/profile/payout-account", { method: "PUT", body });
+      setSaved(result.payoutAccount);
+      setSuccess(result.message);
+    } catch (requestError) {
+      setError(`Rekening gagal disimpan. ${requestError.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="panel profile-form payout-account-form" onSubmit={save}>
+      <div className="panel-heading profile-form-heading">
+        <div><h2>Rekening pencairan</h2><p>Saldo Mitra ditransfer ke rekening ini. Hanya Anda dan Admin yang dapat melihatnya.</p></div>
+      </div>
+      {error && <Alert type="error">{error}</Alert>}
+      {success && <Alert type="success">{success}</Alert>}
+      {loading ? <div className="loading-state"><span className="spinner" />Memuat rekening...</div> : <>
+        <div className="profile-fields">
+          <label className="field-label">Nama bank / e-wallet
+            <input value={values.bankName} onChange={update("bankName")} placeholder="Contoh: BCA, BRI, DANA" required minLength={2} maxLength={60} />
+          </label>
+          <label className="field-label">Nomor rekening
+            <input value={values.accountNumber} onChange={update("accountNumber")} inputMode="numeric" pattern="[0-9]{6,20}" required minLength={6} maxLength={20} />
+          </label>
+          <label className="field-label">Nama pemilik rekening
+            <input value={values.accountHolder} onChange={update("accountHolder")} required minLength={2} maxLength={100} />
+          </label>
+        </div>
+        <div className="profile-form-footer">
+          <span>Pastikan nama pemilik sesuai dengan buku tabungan.</span>
+          <Button type="submit" loading={saving} loadingLabel="Menyimpan..." disabled={!hasChanges}>Simpan Rekening</Button>
+        </div>
+      </>}
+    </form>
+  );
+}
+
 export default function ProfilePage() {
   const { user, refreshUser } = useAuth();
   const [profile, setProfile] = useState(null);
@@ -163,6 +230,7 @@ export default function ProfilePage() {
               <Button type="submit" loading={saving} loadingLabel="Menyimpan..." disabled={!hasChanges}>Simpan Perubahan</Button>
             </div>
           </form>
+          {profile.role === "MITRA" && <PayoutAccountForm />}
         </div>
       )}
     </>

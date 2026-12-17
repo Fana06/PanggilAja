@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../config/prisma.js";
 import { authenticate } from "../middleware/auth.js";
 import { asyncHandler } from "../utils/http.js";
+import { writeAudit } from "../utils/audit.js";
 
 const router = Router();
 router.use(authenticate);
@@ -104,6 +105,34 @@ router.patch("/", asyncHandler(async (req, res) => {
   });
 
   res.json({ profile: serializeProfile(updated), message: "Profil berhasil diperbarui." });
+}));
+
+const payoutAccountSchema = z.object({
+  bankName: z.string().trim().min(2, "Nama bank/e-wallet minimal 2 karakter.").max(60),
+  accountNumber: z.string().trim().regex(/^[0-9]{6,20}$/, "Nomor rekening hanya angka, 6-20 digit."),
+  accountHolder: z.string().trim().min(2, "Nama pemilik rekening minimal 2 karakter.").max(100)
+}).strict();
+
+const serializePayoutAccount = (account) => account
+  ? { bankName: account.bankName, accountNumber: account.accountNumber, accountHolder: account.accountHolder, updatedAt: account.updatedAt }
+  : null;
+
+router.get("/payout-account", asyncHandler(async (req, res) => {
+  if (req.user.role !== "MITRA") return res.status(403).json({ message: "Rekening pencairan hanya tersedia untuk Mitra." });
+  const account = await prisma.mitraPayoutAccount.findUnique({ where: { mitraId: req.user.id } });
+  res.json({ payoutAccount: serializePayoutAccount(account) });
+}));
+
+router.put("/payout-account", asyncHandler(async (req, res) => {
+  if (req.user.role !== "MITRA") return res.status(403).json({ message: "Rekening pencairan hanya tersedia untuk Mitra." });
+  const input = payoutAccountSchema.parse(req.body);
+  const account = await prisma.mitraPayoutAccount.upsert({
+    where: { mitraId: req.user.id },
+    create: { mitraId: req.user.id, ...input },
+    update: input
+  });
+  await writeAudit({ actorId: req.user.id, action: "PAYOUT_ACCOUNT_UPDATED", entityType: "MitraPayoutAccount", entityId: account.id });
+  res.json({ payoutAccount: serializePayoutAccount(account), message: "Rekening pencairan berhasil disimpan." });
 }));
 
 export default router;

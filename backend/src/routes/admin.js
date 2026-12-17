@@ -338,7 +338,7 @@ router.patch("/claims/:id/decision", asyncHandler(async (req, res) => {
 
 router.get("/withdrawals", asyncHandler(async (req, res) => {
   const withdrawals = await prisma.mitraWithdrawal.findMany({
-    include: { mitra: { select: { id: true, name: true, email: true, mitraProfile: true } }, wallet: true },
+    include: { mitra: { select: { id: true, name: true, email: true, mitraProfile: true, payoutAccount: true } }, wallet: true },
     orderBy: { createdAt: "desc" },
     take: 200
   });
@@ -370,7 +370,15 @@ router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
       error.status = 409;
       throw error;
     }
-    if (input.decision === "PAID") {
+    if (input.decision === "REJECT" && withdrawal.balanceReserved) {
+      // Balance was held when the Mitra requested; give it back.
+      await tx.mitraWallet.update({ where: { id: withdrawal.walletId }, data: { balance: { increment: toNumber(withdrawal.amount) } } });
+      await tx.mitraWalletLedger.create({
+        data: { walletId: withdrawal.walletId, withdrawalId: withdrawal.id, type: "REFUND", amount: toNumber(withdrawal.amount), description: `Pencairan ditolak, saldo dikembalikan. Alasan: ${input.reason}` }
+      });
+    }
+    if (input.decision === "PAID" && !withdrawal.balanceReserved) {
+      // Legacy request created before balance reservation: debit now.
       await tx.$queryRaw`SELECT "id" FROM "mitra_wallets" WHERE "id" = ${withdrawal.walletId}::uuid FOR UPDATE`;
       const lockedWallet = await tx.mitraWallet.findUnique({ where: { id: withdrawal.walletId }, select: { balance: true } });
       if (!lockedWallet || toNumber(lockedWallet.balance) + 1e-9 < toNumber(withdrawal.amount)) {
@@ -380,9 +388,15 @@ router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
       }
       await tx.mitraWallet.update({ where: { id: withdrawal.walletId }, data: { balance: { decrement: toNumber(withdrawal.amount) } } });
       await tx.mitraWalletLedger.create({
-        data: { walletId: withdrawal.walletId, type: "WITHDRAWAL", amount: -toNumber(withdrawal.amount), description: "Pencairan saldo Mitra diproses." }
+        data: { walletId: withdrawal.walletId, withdrawalId: withdrawal.id, type: "WITHDRAWAL", amount: -toNumber(withdrawal.amount), description: "Pencairan saldo Mitra diproses." }
       });
     }
+    const amountLabel = `Rp${toNumber(withdrawal.amount).toLocaleString("id-ID")}`;
+    await tx.notification.create({
+      data: input.decision === "PAID"
+        ? { userId: withdrawal.mitraId, title: "Pencairan dibayar", message: `Pencairan ${amountLabel} telah ditransfer ke rekening Anda.` }
+        : { userId: withdrawal.mitraId, title: "Pencairan ditolak", message: `Pencairan ${amountLabel} ditolak: ${input.reason}. ${withdrawal.balanceReserved ? "Saldo telah dikembalikan." : ""}`.trim() }
+    });
     return tx.mitraWithdrawal.findUnique({ where: { id: withdrawal.id } });
   });
   await writeAudit({ actorId: req.user.id, action: `WITHDRAWAL_${updated.status}`, entityType: "MitraWithdrawal", entityId: withdrawal.id });

@@ -21,6 +21,7 @@ import { calculateAddonFee, calculateBaseTariff, roundTransportationFee } from "
 import { bookingInput, validateBookingSchedule } from "../utils/bookingValidation.js";
 import { mitraIsAvailable } from "../utils/bookingMatching.js";
 import { createMatchingOffers } from "../utils/bookingOffers.js";
+import { calculateMitraEarnings } from "../utils/wallet.js";
 
 const router = Router();
 const reviewTagsByRating = {
@@ -745,11 +746,8 @@ router.patch("/:id/confirm", authenticate, authorize("CUSTOMER"), requireActiveA
         create: { mitraId: booking.mitraId, balance: 0 },
         update: {}
       });
-      const breakdown = booking.priceBreakdown && typeof booking.priceBreakdown === "object" ? booking.priceBreakdown : {};
-      const baseCleaningFee = Number(breakdown.baseCleaningFee || 0);
-      const addonFee = Number(breakdown.addonFee || 0);
-      const distanceFee = Number(breakdown.transportationFee || 0);
-      const earnings = (baseCleaningFee + addonFee) * 0.7 + distanceFee;
+      const { amount: earnings, usedFallback } = calculateMitraEarnings(booking);
+      if (usedFallback) console.warn(`Rincian harga pesanan ${booking.id} kosong; pendapatan Mitra dihitung 70% dari total harga.`);
       const existingLedger = await tx.mitraWalletLedger.findUnique({ where: { bookingId: booking.id } });
       if (!existingLedger) {
         await tx.mitraWalletLedger.create({
@@ -758,7 +756,7 @@ router.patch("/:id/confirm", authenticate, authorize("CUSTOMER"), requireActiveA
           bookingId: booking.id,
           type: "EARNING",
           amount: earnings,
-          description: "Pendapatan 70% jasa/add-on dan 100% ongkos perjalanan."
+          description: usedFallback ? "Pendapatan 70% dari total harga (rincian harga tidak tersedia)." : "Pendapatan 70% jasa/add-on dan 100% ongkos perjalanan."
           }
         });
         await tx.mitraWallet.update({
