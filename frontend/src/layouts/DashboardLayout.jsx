@@ -159,14 +159,14 @@ export default function DashboardLayout() {
       <aside className={`sidebar ${user.role === "CUSTOMER" ? "customer-sidebar" : ""} ${user.role === "MITRA" ? "mitra-sidebar" : ""} ${isRestrictedMitra ? "restricted-mitra-sidebar" : ""} ${mobileOpen ? "open" : ""}`}>
         <div className="sidebar-brand-row">
           <Link className="brand-lockup" to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"} aria-label="PanggilAja, ke beranda">
-            <BrandMark />
-            <span><strong>panggil<span>aja</span></strong></span>
+            <BrandMark size="md" />
+            <span className="brand-wordmark"><strong>Panggil<span>Aja</span></strong></span>
           </Link>
           {isCustomer && <button type="button" className="close-button customer-drawer-close" onClick={() => setMobileOpen(false)} aria-label="Tutup menu">×</button>}
         </div>
         {isCustomer ? <div className="customer-drawer-profile">
           <span className="avatar">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
-          <span className="sidebar-user-copy"><strong>{user.name}</strong><small>{user.email}</small></span>
+          <span className="sidebar-user-copy"><strong>{user.name}</strong><small className="sidebar-email" title={user.email}>{user.email}</small></span>
           <Link to="/profile" className="customer-drawer-edit">Ubah profil</Link>
         </div> : <>
           <div className="workspace-label">WORKSPACE</div>
@@ -197,7 +197,7 @@ export default function DashboardLayout() {
             <span className="sidebar-user-copy">
               <strong>{user.name}</strong>
               <small className="sidebar-role-label">{roleLabels[user.role]}</small>
-              <small>{user.email}</small>
+              <small className="sidebar-email" title={user.email}>{user.email}</small>
             </span>
           </div>
           <Button
@@ -221,7 +221,12 @@ export default function DashboardLayout() {
               {isCustomer && customerActionCount > 0 && <span className="menu-attention-dot" aria-hidden="true" />}
             </button>
             <div className="breadcrumb">
-              <Link to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"}>PanggilAja</Link><span>/</span><strong>{currentLabel}</strong>
+              <Link className="topbar-brand" to={isRestrictedMitra ? "/mitra/verification" : dashboardPaths[user.role] || "/"}>
+                <BrandMark size="sm" />
+                <span>PanggilAja</span>
+              </Link>
+              <span className="breadcrumb-sep" aria-hidden="true">/</span>
+              <strong>{currentLabel}</strong>
             </div>
           </div>
           <div className="topbar-actions">

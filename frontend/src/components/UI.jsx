@@ -51,7 +51,12 @@ export function StatusBadge({ status, label }) {
     : ["PENDING", "IN_PROGRESS", "AWAITING_CONFIRMATION"].includes(status)
       ? "warning"
       : ["REJECTED", "SUSPENDED", "CANCELLED"].includes(status) ? "danger" : "neutral";
-  return <span className={`status-badge ${variant}`}>{label || statusLabels[status] || status}</span>;
+  return (
+    <span className={`status-badge ${variant}`}>
+      <span className="status-dot" aria-hidden="true" />
+      {label || statusLabels[status] || status}
+    </span>
+  );
 }
 
 export function Button({

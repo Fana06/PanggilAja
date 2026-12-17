@@ -42,13 +42,10 @@ export function Icon({ name, size = 18, strokeWidth = 1.8, className = "" }) {
   );
 }
 
-export function BrandMark() {
+export function BrandMark({ size = "md", className = "" }) {
   return (
-    <span className="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none">
-        <path d="M7 19V5h6.1c3.2 0 5.1 1.7 5.1 4.5s-1.9 4.5-5.1 4.5H10" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="18.5" cy="18.5" r="1.5" fill="#bfdbfe" />
-      </svg>
+    <span className={`brand-mark brand-mark-${size} ${className}`.trim()} aria-hidden="true">
+      <img src="/logo-panggilaja.png" alt="" decoding="async" />
     </span>
   );
 }

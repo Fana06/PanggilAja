@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
-import { BrandMark } from "../components/Icons";
+import { BrandMark, Icon } from "../components/Icons";
+import { CleaningHeroIllustration } from "../components/CleaningIllustrations";
 import PasswordField from "../components/PasswordField";
 import {
   DEFAULT_MITRA_BUSINESS_TYPE,
@@ -52,15 +53,43 @@ export default function RegisterPage() {
 
   return (
     <div className="register-page">
-      <header className="register-header"><Link className="brand-inline" to="/login"><BrandMark /><strong>panggil<span>aja</span></strong></Link><span>Sudah punya akun? <Link to="/login">Masuk</Link></span></header>
+      <header className="register-header">
+        <Link className="brand-inline" to="/login">
+          <BrandMark size="md" />
+          <strong>Panggil<span>Aja</span></strong>
+        </Link>
+        <span>Sudah punya akun? <Link to="/login">Masuk</Link></span>
+      </header>
       <div className="register-layout">
-        <section className="register-intro"><div className="eyebrow">LAYANAN KEBERSIHAN ON-DEMAND</div><h1>Rumah bersih,<br /><em>lebih praktis.</em></h1><p>Pesan tenaga kebersihan sesuai kebutuhan atau bergabung sebagai mitra layanan kebersihan.</p><div className="register-benefits"><div><span>✓</span> Pilih cakupan pekerjaan yang jelas</div><div><span>✓</span> Bandingkan harga dan durasi</div><div><span>✓</span> Pantau pesanan dalam satu dashboard</div></div></section>
+        <section className="register-intro">
+          <div className="register-hero-card">
+            <div className="register-hero-art">
+              <CleaningHeroIllustration />
+            </div>
+            <span className="superapp-quote-tag">✨ Layanan Kebersihan On-Demand</span>
+            <h1>Rumah &amp; kamar bersih,<br /><em>lebih praktis.</em></h1>
+            <p>Pesan tenaga kebersihan sesuai kebutuhan atau bergabung sebagai mitra layanan kebersihan terverifikasi.</p>
+            <div className="register-benefits">
+              <div><span className="benefit-icon"><Icon name="check" size={13} strokeWidth={2.4} /></span> Pilih cakupan pekerjaan yang jelas</div>
+              <div><span className="benefit-icon"><Icon name="check" size={13} strokeWidth={2.4} /></span> Bandingkan harga dan durasi sejak awal</div>
+              <div><span className="benefit-icon"><Icon name="check" size={13} strokeWidth={2.4} /></span> Pantau pesanan dalam satu aplikasi</div>
+            </div>
+          </div>
+        </section>
         <section className="register-card">
           <div className="auth-heading"><div className="eyebrow">BUAT AKUN BARU</div><h2>Daftar PanggilAja</h2><p>Pilih tipe akun, lalu lengkapi informasi di bawah.</p></div>
           <Alert type={feedback?.type}>{feedback?.message}</Alert>
           <div className="role-choice">
-            <button type="button" className={role === "CUSTOMER" ? "selected" : ""} aria-pressed={role === "CUSTOMER"} onClick={() => setRole("CUSTOMER")}><span aria-hidden="true">♙</span><strong>Customer</strong><small>Memesan layanan kebersihan</small></button>
-            <button type="button" className={role === "MITRA" ? "selected" : ""} aria-pressed={role === "MITRA"} onClick={() => setRole("MITRA")}><span aria-hidden="true">⌂</span><strong>Mitra</strong><small>Menawarkan layanan kebersihan</small></button>
+            <button type="button" className={role === "CUSTOMER" ? "selected" : ""} aria-pressed={role === "CUSTOMER"} onClick={() => setRole("CUSTOMER")}>
+              <span className="role-choice-icon" aria-hidden="true"><Icon name="user" size={19} /></span>
+              <strong>Customer</strong>
+              <small>Memesan layanan kebersihan</small>
+            </button>
+            <button type="button" className={role === "MITRA" ? "selected" : ""} aria-pressed={role === "MITRA"} onClick={() => setRole("MITRA")}>
+              <span className="role-choice-icon" aria-hidden="true"><Icon name="briefcase" size={19} /></span>
+              <strong>Mitra</strong>
+              <small>Menawarkan layanan kebersihan</small>
+            </button>
           </div>
           <form onSubmit={submit} className="form-stack">
             <label className="field-label">Nama lengkap<input value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Nama Anda" required minLength={2} /></label>
@@ -78,8 +107,8 @@ export default function RegisterPage() {
             <label className="field-label">Password<PasswordField autoComplete="new-password" value={form.password} onChange={(e) => update("password", e.target.value)} placeholder="Minimal 8 karakter" required /></label>
             <label className="field-label">Konfirmasi Password<PasswordField autoComplete="new-password" value={form.passwordConfirm} onChange={(e) => update("passwordConfirm", e.target.value)} placeholder="Ulangi password" required aria-invalid={passwordMismatch} aria-describedby={passwordMismatch ? "password-confirm-error" : undefined} /></label>
             {passwordMismatch && <p className="field-error" id="password-confirm-error" role="alert">Konfirmasi password tidak cocok.</p>}
-            {role === "MITRA" && <div className="inline-note"><span>ⓘ</span> Mitra menawarkan layanan kebersihan dan akunnya akan ditinjau admin sebelum digunakan.</div>}
-            <button type="submit" className="button button-primary button-full" disabled={submitting || !valid}>{submitting ? "Mendaftarkan..." : "Buat akun"}<span>→</span></button>
+            {role === "MITRA" && <div className="inline-note"><span><Icon name="shield" size={16} /></span> Mitra menawarkan layanan kebersihan dan akunnya akan ditinjau admin sebelum digunakan.</div>}
+            <button type="submit" className="button button-primary button-full button-pill" disabled={submitting || !valid}><span>{submitting ? "Mendaftarkan..." : "Buat akun"}</span><Icon name="arrowRight" size={17} /></button>
           </form>
         </section>
       </div>

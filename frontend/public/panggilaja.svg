@@ -1,5 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <rect width="48" height="48" rx="13" fill="#2563eb"/>
-  <path d="M13 38V10h12.2c6.4 0 10.2 3.4 10.2 9s-3.8 9-10.2 9H19" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
-  <circle cx="37" cy="37" r="3" fill="#bfdbfe"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <clipPath id="panggilaja-clip">
+      <circle cx="32" cy="32" r="28" />
+    </clipPath>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="#FFFFFF" />
+  <g clip-path="url(#panggilaja-clip)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 28 C11 19, 20 22, 26 14 C33 5, 47 7, 53 16 C58 25, 51 36, 39 36" stroke="#3D81F2" stroke-width="4.2" />
+    <path d="M8 46 C4 35, 11 27, 17 30 C22 33, 21 39, 16 42" stroke="#3D81F2" stroke-width="4.2" />
+    <path d="M24 58 C34 57, 36 47, 45 45 C53 43, 58 38, 60 31" stroke="#3D81F2" stroke-width="4.2" />
+    <path d="M16 42 C11 45, 13 53, 20 53 C25 53, 28 49, 28 42 V28 C28 21, 33 17, 39 17 C45 17, 49 21, 49 27 C49 33, 44 36, 36 36 H33" stroke="#154399" stroke-width="4.5" />
+  </g>
+  <circle cx="32" cy="32" r="28" stroke="#154399" stroke-width="4" />
 </svg>

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
-import { BrandMark } from "../components/Icons";
+import { BrandMark, Icon } from "../components/Icons";
+import { CleaningHeroIllustration } from "../components/CleaningIllustrations";
 import PasswordField from "../components/PasswordField";
 
 const demoAccounts = [
@@ -38,9 +39,38 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-page auth-split-page">
+      <section className="auth-visual-panel">
+        <div className="auth-visual-inner">
+          <div className="auth-visual-brand">
+            <span className="auth-visual-logo-badge"><BrandMark size="md" /></span>
+            <strong>PanggilAja</strong>
+          </div>
+          <div className="auth-visual-art">
+            <CleaningHeroIllustration />
+          </div>
+          <div className="auth-visual-copy">
+            <span className="superapp-quote-tag">✨ Bersih Praktis On-Demand</span>
+            <h1>Kamar kos rapi &amp; wangi, tinggal panggil dari HP.</h1>
+            <p>Tarif transparan sejak awal, jadwal fleksibel, dan Mitra kebersihan terverifikasi siap membantu kapan pun dibutuhkan.</p>
+            <div className="auth-visual-pills">
+              <span><Icon name="check" size={14} strokeWidth={2.4} /> Tarif transparan</span>
+              <span><Icon name="shield" size={14} strokeWidth={2.2} /> Mitra terverifikasi</span>
+              <span><Icon name="clock" size={14} strokeWidth={2.2} /> Jadwal fleksibel</span>
+            </div>
+          </div>
+        </div>
+      </section>
       <section className="auth-form-area">
-        <div className="auth-mobile-brand"><BrandMark /><strong>PanggilAja</strong></div>
+        <div className="auth-mobile-hero">
+          <div className="auth-mobile-brand">
+            <span className="auth-mobile-logo-badge"><BrandMark size="md" /></span>
+            <div className="auth-brand-copy">
+              <strong>PanggilAja</strong>
+              <small>Kamar bersih, kuliah makin fokus</small>
+            </div>
+          </div>
+        </div>
         <div className="auth-form-card">
           <div className="auth-heading">
             <div className="eyebrow">SELAMAT DATANG KEMBALI</div>
@@ -57,7 +87,7 @@ export default function LoginPage() {
               <PasswordField autoComplete="current-password" placeholder="Masukkan password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={1} />
             </label>
             <div className="form-between"><span className="muted-link">Sesi dilindungi dan berakhir otomatis setelah 8 jam.</span><Link className="muted-link" to="/support">Butuh bantuan?</Link></div>
-            <button className="button button-primary button-full" type="submit" disabled={submitting}>{submitting ? "Memeriksa akun..." : "Masuk ke PanggilAja"}<span>→</span></button>
+            <button className="button button-primary button-full button-pill" type="submit" disabled={submitting}><span>{submitting ? "Memeriksa akun..." : "Masuk ke PanggilAja"}</span><Icon name="arrowRight" size={17} /></button>
           </form>
           <div className="auth-divider"><span />atau<span /></div>
           <p className="auth-register-line">Belum punya akun? <Link to="/register">Daftar sekarang</Link></p>
