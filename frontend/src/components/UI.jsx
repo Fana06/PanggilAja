@@ -46,7 +46,7 @@ export const bookingStatusFilters = [
 ];
 
 export function StatusBadge({ status, label }) {
-  const variant = ["ACTIVE", "APPROVED", "ACCEPTED", "COMPLETED"].includes(status)
+  const variant = ["ACTIVE", "APPROVED", "ACCEPTED", "COMPLETED", "PAID"].includes(status)
     ? "success"
     : ["PENDING", "IN_PROGRESS", "AWAITING_CONFIRMATION"].includes(status)
       ? "warning"

@@ -25,7 +25,8 @@ const menus = {
   MITRA: [
     { label: "Ringkasan", to: "/mitra", icon: "dashboard", end: true },
     { label: "Pesanan", to: "/mitra/bookings", icon: "calendar" },
-    { label: "Jadwal", to: "/mitra/schedule", icon: "clock" }
+    { label: "Jadwal", to: "/mitra/schedule", icon: "clock" },
+    { label: "Saldo & Transaksi", to: "/mitra/wallet", icon: "wallet" }
   ],
   CUSTOMER: [
     { label: "Beranda", to: "/customer", icon: "home", end: true },
@@ -267,6 +268,7 @@ export default function DashboardLayout() {
         <NavLink to="/mitra" end aria-label="Beranda" className={({ isActive }) => isActive ? "active" : ""}><Icon name="home" size={19} /><span>Beranda</span></NavLink>
         <NavLink to="/mitra/bookings" aria-label="Pesanan" className={({ isActive }) => isActive ? "active" : ""}><Icon name="calendar" size={19} /><span>Pesanan</span></NavLink>
         <NavLink to="/mitra/schedule" aria-label="Jadwal" className={({ isActive }) => isActive ? "active" : ""}><Icon name="clock" size={19} /><span>Jadwal</span></NavLink>
+        <NavLink to="/mitra/wallet" aria-label="Saldo" className={({ isActive }) => isActive ? "active" : ""}><Icon name="wallet" size={19} /><span>Saldo</span></NavLink>
         <NavLink to="/profile" aria-label="Profil" className={({ isActive }) => isActive ? "active" : ""}><Icon name="user" size={19} /><span>Profil</span></NavLink>
       </nav>}
       {logoutConfirmOpen && <ConfirmDialog
