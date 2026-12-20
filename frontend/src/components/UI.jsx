@@ -30,7 +30,9 @@ export function MetricCard({ label, value, note, icon = "activity", accent = "mi
 const statusLabels = {
   ACTIVE: "Aktif", PENDING: "Menunggu mitra", REJECTED: "Ditolak", EXPIRED: "Kedaluwarsa", SUSPENDED: "Ditangguhkan",
   APPROVED: "Disetujui", ACCEPTED: "Diterima", IN_PROGRESS: "Dikerjakan",
-  AWAITING_CONFIRMATION: "Menunggu konfirmasi", COMPLETED: "Selesai", CANCELLED: "Dibatalkan"
+  AWAITING_CONFIRMATION: "Menunggu konfirmasi", COMPLETED: "Selesai", CANCELLED: "Dibatalkan",
+  VERIFIED: "Terverifikasi", OPEN: "Terbuka", RESOLVED: "Diselesaikan", APPEAL: "Banding",
+  PAID: "Dibayar"
 };
 
 export const bookingStatusFilters = [
@@ -46,9 +48,9 @@ export const bookingStatusFilters = [
 ];
 
 export function StatusBadge({ status, label }) {
-  const variant = ["ACTIVE", "APPROVED", "ACCEPTED", "COMPLETED", "PAID"].includes(status)
+  const variant = ["ACTIVE", "APPROVED", "ACCEPTED", "COMPLETED", "PAID", "VERIFIED", "RESOLVED"].includes(status)
     ? "success"
-    : ["PENDING", "IN_PROGRESS", "AWAITING_CONFIRMATION"].includes(status)
+    : ["PENDING", "IN_PROGRESS", "AWAITING_CONFIRMATION", "OPEN", "APPEAL"].includes(status)
       ? "warning"
       : ["REJECTED", "SUSPENDED", "CANCELLED"].includes(status) ? "danger" : "neutral";
   return (

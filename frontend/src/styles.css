@@ -701,7 +701,7 @@ tbody tr:hover td { background: #FAFBFD; }
 .verification-status-panel p:last-child { margin-bottom: 0; }
 .verification-status-panel.rejected { border-color: #fecaca; background: #fef2f2; }
 .verification-status-panel.approved { border-color: #bbf7d0; background: #f0fdf4; }
-.verification-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.verification-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
 .verification-panel { min-width: 0; padding: 20px; }
 .verification-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .verification-section-heading h2, .verification-rejection h2, .verification-history h2 { margin: 0 0 5px; font-size: var(--font-lg); }
@@ -771,9 +771,19 @@ tbody tr:hover td { background: #FAFBFD; }
 .verification-footer { justify-content: center; margin-top: 20px; }
 .verification-footer a { color: var(--primary-dark); font-size: var(--font-xs); font-weight: 700; }
 .profile-verification-link { margin: -8px 0 18px; }
-.admin-booking-assign { display: grid; min-width: 150px; gap: 6px; }
-.admin-booking-assign select { width: 100%; min-height: 40px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; color: var(--ink); }
-.admin-booking-evidence { display: grid; gap: 5px; min-width: 130px; }
+.admin-booking-assign { display: grid; min-width: 120px; gap: 6px; }
+.admin-booking-assign select { width: 100%; min-height: 36px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; color: var(--ink); font-size: var(--font-xs); }
+.admin-booking-evidence { display: grid; gap: 5px; min-width: 110px; }
+@media (min-width: 1200px) {
+  .table-wrap table th, .table-wrap table td { padding: 11px 10px; }
+}
+.booking-checklist { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: #fafcff; }
+.booking-checklist h3 { margin: 0 0 8px; font-size: var(--font-sm); }
+.checklist-items { display: grid; gap: 8px; }
+.checklist-readonly-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: var(--font-xs); color: var(--muted); }
+.checklist-readonly-list li.done { color: var(--ink); font-weight: 600; }
+.checklist-readonly-list li.done span { color: #059669; font-weight: 800; }
+.booking-claims-list { display: grid; gap: 8px; margin-top: 12px; }
 .admin-booking-evidence a, .admin-booking-evidence span { color: var(--primary-dark); font-size: var(--font-xs); line-height: 1.4; overflow-wrap: anywhere; }
 
 /* Secure photo evidence and rating controls */
@@ -939,8 +949,8 @@ tbody tr:hover td { background: #FAFBFD; }
 .schedule-step { display: grid; gap: 8px; min-width: 0; }
 .schedule-step-title { display: flex; align-items: center; gap: 8px; color: #475569; font-size: var(--font-xs); font-weight: 700; }
 .schedule-step-title span { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: #e2e8f0; color: #475569; font-size: 11px; }
-.schedule-date-scroller { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
-.schedule-date { flex: 0 0 66px; min-height: 76px; display: grid; place-items: center; gap: 1px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); scroll-snap-align: start; transition: border-color .15s, background .15s; }
+.schedule-date-scroller { display: flex; gap: 8px; overflow-x: auto; padding: 2px 10px 8px 2px; scroll-padding-inline: 10px; scroll-snap-type: x proximity; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.schedule-date { flex: 0 0 64px; min-height: 76px; display: grid; place-items: center; gap: 1px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); scroll-snap-align: start; transition: border-color .15s, background .15s; }
 .schedule-date small { color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
 .schedule-date strong { font-size: 20px; line-height: 1.2; }
 .schedule-date:hover:not(:disabled) { border-color: #93c5fd; }
