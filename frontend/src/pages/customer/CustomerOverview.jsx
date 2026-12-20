@@ -59,7 +59,6 @@ export default function CustomerOverview() {
   const [stats, setStats] = useState(null);
   const [services, setServices] = useState([]);
   const [addons, setAddons] = useState([]);
-  const [searchQuery, setSearchQuery] = useState("");
   const [selectedService, setSelectedService] = useState(null);
   const [bookingResult, setBookingResult] = useState(null);
   const [servicesFailed, setServicesFailed] = useState(false);
@@ -125,16 +124,6 @@ export default function CustomerOverview() {
     setSelectedService(service);
   };
 
-  const filteredServices = useMemo(() => {
-    const keyword = searchQuery.trim().toLowerCase();
-    if (!keyword) return services;
-    return services.filter((service) =>
-      `${service.title || ""} ${service.description || ""} ${service.mitraCity || ""} ${service.serviceArea || ""}`
-        .toLowerCase()
-        .includes(keyword)
-    );
-  }, [services, searchQuery]);
-
   const quickItems = useMemo(() => {
     const primaryService = services[0] || null;
     const serviceShortcuts = services.slice(0, 2).map((service, index) => ({
@@ -168,31 +157,11 @@ export default function CustomerOverview() {
   return <div className="customer-superapp">
     <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
 
-    <section className="superapp-hero" aria-label="Sambutan dan pencarian layanan">
+    <section className="superapp-hero" aria-label="Sambutan">
       <div className="superapp-hero-top">
         <div className="superapp-hero-greeting">
           <span className="superapp-sparkle-pill">✦ Cepat &amp; Transparan</span>
           <h1>{firstName ? `Halo, ${firstName}!` : "Halo!"}</h1>
-        </div>
-        <div className="superapp-search-box" role="search">
-          <Icon name="search" size={18} />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Cari layanan bersih kamar kos..."
-            aria-label="Cari layanan kebersihan"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              className="superapp-search-clear"
-              onClick={() => setSearchQuery("")}
-              aria-label="Hapus pencarian"
-            >
-              ×
-            </button>
-          )}
         </div>
       </div>
 
@@ -289,20 +258,15 @@ export default function CustomerOverview() {
         <div className="eyebrow">KATALOG LAYANAN</div>
         <h2>Pilihan Layanan Buatmu</h2>
       </div>
-      {searchQuery && (
-        <button type="button" className="text-link button-link-reset" onClick={() => setSearchQuery("")}>
-          Reset filter
-        </button>
-      )}
     </div>
 
     {servicesFailed ? (
       <div className="customer-service-empty">
         <EmptyState title="Layanan tidak dapat dimuat" description="Periksa koneksi Anda, lalu coba lagi." action={<Button variant="secondary" onClick={() => loadDashboard()} disabled={loading}>Coba lagi</Button>} />
       </div>
-    ) : filteredServices.length ? (
+    ) : services.length ? (
       <div className="customer-service-grid">
-        {filteredServices.map((service, index) => (
+        {services.map((service, index) => (
           <article className="panel customer-service-card visual-service-card" key={service.id}>
             <div className="service-card-visual">
               <ServiceCardArtwork variant={index === 0 ? "room" : "promo"} />
@@ -325,15 +289,6 @@ export default function CustomerOverview() {
             </div>
           </article>
         ))}
-      </div>
-    ) : services.length ? (
-      <div className="customer-service-empty">
-        <EmptyState
-          icon="search"
-          title="Layanan tidak ditemukan"
-          description={`Tidak ada layanan yang cocok dengan kata kunci "${searchQuery}".`}
-          action={<Button variant="secondary" onClick={() => setSearchQuery("")}>Tampilkan semua layanan</Button>}
-        />
       </div>
     ) : (
       <div className="customer-service-empty">
