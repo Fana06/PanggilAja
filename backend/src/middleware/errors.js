@@ -12,6 +12,10 @@ export function errorHandler(error, req, res, next) {
   if (error?.code === "P2025") {
     return res.status(404).json({ message: "Data tidak ditemukan." });
   }
+  // Jaring pengaman: nilai yang tidak sesuai tipe kolom (mis. UUID tidak valid) adalah kesalahan input.
+  if (error?.code === "P2023") {
+    return res.status(400).json({ message: "Format data tidak valid." });
+  }
   if (error?.name === "ZodError") {
     return res.status(400).json({ message: "Data tidak valid.", issues: error.issues });
   }

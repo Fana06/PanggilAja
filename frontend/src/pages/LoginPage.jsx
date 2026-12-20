@@ -6,11 +6,13 @@ import { BrandMark, Icon } from "../components/Icons";
 import { CleaningHeroIllustration } from "../components/CleaningIllustrations";
 import PasswordField from "../components/PasswordField";
 
-const demoAccounts = [
+// Akun demo hanya tersedia di mode development (npm run dev). Pada build production,
+// import.meta.env.DEV bernilai false sehingga kredensial ini tidak ikut ke bundle.
+const demoAccounts = import.meta.env.DEV ? [
   { role: "Admin", email: "admin@panggilaja.local", password: "AdminPanggilAja!2026" },
   { role: "Mitra", email: "mitra@panggilaja.local", password: "MitraPanggilAja!2026" },
   { role: "Customer", email: "customer@panggilaja.local", password: "CustomerPanggilAja!2026" }
-];
+] : [];
 
 const destination = (user) => user.role === "ADMIN" ? "/admin" : user.role === "MITRA" && (user.status !== "ACTIVE" || user.mitraProfile?.verificationStatus !== "APPROVED") ? "/mitra/verification" : user.role === "MITRA" ? "/mitra" : "/customer";
 
@@ -91,13 +93,13 @@ export default function LoginPage() {
           </form>
           <div className="auth-divider"><span />atau<span /></div>
           <p className="auth-register-line">Belum punya akun? <Link to="/register">Daftar sekarang</Link></p>
-          <div className="demo-access">
+          {demoAccounts.length > 0 && <div className="demo-access">
             <div className="demo-access-heading"><strong>Akses demo prototype</strong><small>Pilih role untuk mengisi kredensial</small></div>
             <div className="demo-buttons">
               {demoAccounts.map((account) => <button type="button" key={account.role} onClick={() => setDemo(account)}>{account.role}<span>↗</span></button>)}
             </div>
             <small className="demo-note">Akun demo hanya untuk pengujian lokal. Jangan gunakan password contoh di lingkungan production.</small>
-          </div>
+          </div>}
         </div>
         <div className="auth-form-footer"><span>Dengan masuk, Anda menyetujui ketentuan penggunaan prototype.</span><span>Versi 1.0.0</span></div>
       </section>

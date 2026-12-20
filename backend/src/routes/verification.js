@@ -16,8 +16,10 @@ import {
   missingRequiredVerificationDocuments,
   REQUIRED_VERIFICATION_DOCUMENT_TYPES
 } from "../utils/mitraRequirements.js";
+import { requireUuidParams } from "../utils/params.js";
 
 const router = Router();
+requireUuidParams(router, { id: "ID dokumen tidak valid." });
 const documentFields = { id: true, documentType: true, originalName: true, mimeType: true, size: true, createdAt: true };
 const maxStoredDocuments = 15;
 
