@@ -371,7 +371,7 @@ tbody tr:hover td { background: #FAFBFD; }
 .service-editor { padding: 0 18px 18px; margin-bottom: 18px; }
 .service-editor .panel-heading { padding-left: 0; padding-right: 0; }
 .close-button { width: 29px; height: 29px; border: 1px solid #e8ede8; color: #748077; background: #fff; border-radius: 8px; font-size: 17px; }
-.form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 .service-card-summary { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 14px 0; margin: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: #536782; font-size: var(--font-xs); }
 .service-card-summary strong { color: #172b4d; }
 .service-admin-actions { flex-wrap: wrap; }
@@ -392,6 +392,7 @@ tbody tr:hover td { background: #FAFBFD; }
 /* Booking workflow */
 .booking-list { display: grid; gap: 12px; }
 .booking-card { padding: 20px; display: grid; grid-template-columns: minmax(0,1fr) 145px; gap: 20px; }
+.booking-card > * { min-width: 0; }
 .booking-card-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 15px; }
 .booking-card-heading h2 { font: 800 var(--font-sm) var(--font-family); letter-spacing: -.2px; margin: 5px 0 0; }
 .booking-detail-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }

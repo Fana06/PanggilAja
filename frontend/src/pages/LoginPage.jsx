@@ -94,14 +94,14 @@ export default function LoginPage() {
           <div className="auth-divider"><span />atau<span /></div>
           <p className="auth-register-line">Belum punya akun? <Link to="/register">Daftar sekarang</Link></p>
           {demoAccounts.length > 0 && <div className="demo-access">
-            <div className="demo-access-heading"><strong>Akses demo prototype</strong><small>Pilih role untuk mengisi kredensial</small></div>
+            <div className="demo-access-heading"><strong>Akses demo pengembangan</strong><small>Pilih role untuk mengisi kredensial</small></div>
             <div className="demo-buttons">
               {demoAccounts.map((account) => <button type="button" key={account.role} onClick={() => setDemo(account)}>{account.role}<span>↗</span></button>)}
             </div>
             <small className="demo-note">Akun demo hanya untuk pengujian lokal. Jangan gunakan password contoh di lingkungan production.</small>
           </div>}
         </div>
-        <div className="auth-form-footer"><span>Dengan masuk, Anda menyetujui ketentuan penggunaan prototype.</span><span>Versi 1.0.0</span></div>
+        <div className="auth-form-footer"><span>Dengan masuk, Anda menyetujui ketentuan layanan PanggilAja.</span><span>Versi 1.0.0</span></div>
       </section>
     </div>
   );
