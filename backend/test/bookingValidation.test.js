@@ -37,15 +37,29 @@ test("booking input rejects invalid schedules, dimensions, and duplicate add-ons
 
 test("booking schedule rejects yesterday, too-soon, and too-far dates", async () => {
   const { validateBookingSchedule } = await import("../src/utils/bookingValidation.js");
-  const now = new Date("2026-12-16T08:00:00.000Z");
-  const minutes = (value) => new Date(now.getTime() + value * 60000);
-  assert.match(validateBookingSchedule(minutes(-24 * 60), now), /sudah lewat/);
-  assert.match(validateBookingSchedule(minutes(-1), now), /sudah lewat/);
-  assert.match(validateBookingSchedule(minutes(30), now), /paling cepat/);
-  assert.equal(validateBookingSchedule(minutes(60), now), null);
-  assert.equal(validateBookingSchedule(minutes(29 * 24 * 60), now), null);
-  assert.match(validateBookingSchedule(minutes(31 * 24 * 60), now), /paling lambat/);
+  // 08:30 UTC = 15:30 WIB
+  const now = new Date("2026-12-16T08:30:00.000Z");
+  const wib = (iso) => new Date(`${iso}+07:00`);
+  assert.match(validateBookingSchedule(wib("2026-12-15T15:00:00"), now), /sudah lewat/);
+  assert.match(validateBookingSchedule(wib("2026-12-16T15:00:00"), now), /sudah lewat/);
+  assert.match(validateBookingSchedule(wib("2026-12-16T16:00:00"), now), /paling cepat/);
+  assert.equal(validateBookingSchedule(wib("2026-12-16T17:00:00"), now), null);
+  assert.equal(validateBookingSchedule(wib("2027-01-14T15:00:00"), now), null);
+  assert.match(validateBookingSchedule(wib("2027-01-16T09:00:00"), now), /paling lambat/);
   assert.match(validateBookingSchedule(new Date("invalid"), now), /tidak valid/);
+});
+
+test("booking schedule only accepts hourly WIB slots from 07:00 to 18:00", async () => {
+  const { validateBookingSchedule } = await import("../src/utils/bookingValidation.js");
+  const now = new Date("2026-12-16T00:00:00.000Z"); // 07:00 WIB
+  const wib = (iso) => new Date(`${iso}+07:00`);
+  assert.equal(validateBookingSchedule(wib("2026-12-17T07:00:00"), now), null);
+  assert.equal(validateBookingSchedule(wib("2026-12-17T18:00:00"), now), null);
+  assert.match(validateBookingSchedule(wib("2026-12-17T06:00:00"), now), /WIB/);
+  assert.match(validateBookingSchedule(wib("2026-12-17T19:00:00"), now), /WIB/);
+  assert.match(validateBookingSchedule(wib("2026-12-17T09:30:00"), now), /tepat setiap jam/);
+  // 07:00 WITA = 06:00 WIB: tidak boleh lolos hanya karena jam perangkat customer berbeda.
+  assert.match(validateBookingSchedule(new Date("2026-12-17T07:00:00+08:00"), now), /WIB/);
 });
 
 test("booking input rejects short addresses and non-letter city names", () => {

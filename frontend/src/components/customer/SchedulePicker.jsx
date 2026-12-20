@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import {
   addDays,
   BOOKING_MIN_LEAD_MINUTES,
+  BOOKING_TIMEZONE,
+  BOOKING_TIMEZONE_LABEL,
   dayHasAvailableSlot,
+  dayOfMonth,
   formatScheduleLabel,
   isSlotAvailable,
   latestBookingDate,
@@ -12,8 +15,8 @@ import {
   toDateKey
 } from "../../utils/bookingSchedule";
 
-const weekdayFormat = new Intl.DateTimeFormat("id-ID", { weekday: "short" });
-const monthFormat = new Intl.DateTimeFormat("id-ID", { month: "short" });
+const weekdayFormat = new Intl.DateTimeFormat("id-ID", { weekday: "short", timeZone: BOOKING_TIMEZONE });
+const monthFormat = new Intl.DateTimeFormat("id-ID", { month: "short", timeZone: BOOKING_TIMEZONE });
 
 /**
  * Pemilih jadwal: pilih tanggal (chip 14 hari ke depan atau kalender) lalu pilih jam.
@@ -36,7 +39,7 @@ export default function SchedulePicker({ date, time, onChange, error, disabled =
     return {
       key,
       top: index === 0 ? "Hari ini" : index === 1 ? "Besok" : weekdayFormat.format(value),
-      day: value.getDate(),
+      day: dayOfMonth(value),
       month: monthFormat.format(value),
       available: dayHasAvailableSlot(key, now)
     };
@@ -106,7 +109,7 @@ export default function SchedulePicker({ date, time, onChange, error, disabled =
             </div>
           </div>)}
         </div>}
-        <small className="schedule-hint">Jadwal paling cepat {BOOKING_MIN_LEAD_MINUTES} menit dari sekarang. Jam yang abu-abu sudah tidak bisa dipilih.</small>
+        <small className="schedule-hint">Semua jam dalam {BOOKING_TIMEZONE_LABEL}. Jadwal paling cepat {BOOKING_MIN_LEAD_MINUTES} menit dari sekarang. Jam yang abu-abu sudah tidak bisa dipilih.</small>
       </div>
 
       {date && time && !error && <div className="schedule-summary" role="status">

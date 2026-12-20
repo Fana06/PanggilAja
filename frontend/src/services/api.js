@@ -91,8 +91,11 @@ export const formatCurrency = (value) => new Intl.NumberFormat("id-ID", {
 export const formatDate = (value, includeTime = false) => {
   if (!value) return "Belum dijadwalkan";
   const date = new Date(value);
-  return new Intl.DateTimeFormat("id-ID", {
+  // Jadwal dan waktu platform selalu ditampilkan dalam WIB, sama dengan aturan pemesanan.
+  const formatted = new Intl.DateTimeFormat("id-ID", {
     dateStyle: "medium",
+    timeZone: "Asia/Jakarta",
     ...(includeTime ? { timeStyle: "short" } : {})
   }).format(date);
+  return includeTime ? `${formatted} WIB` : formatted;
 };
