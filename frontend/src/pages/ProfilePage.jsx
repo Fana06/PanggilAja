@@ -289,7 +289,9 @@ export default function ProfilePage() {
                     <span className="geo-coord-pill">
                       {values.latitude != null && values.longitude != null
                         ? `Koordinat aktif: ${Number(values.latitude).toFixed(4)}, ${Number(values.longitude).toFixed(4)}`
-                        : "Belum ada koordinat GPS — pilih area atau deteksi GPS"}
+                        : profile.role === "MITRA"
+                          ? "Belum ada koordinat GPS — pilih Zona operasional di atas atau deteksi GPS sebagai titik awal jarak & penawaran"
+                          : "Belum ada koordinat GPS — pilih area atau deteksi GPS"}
                     </span>
                     <Button type="button" variant="secondary" size="small" onClick={detectGpsLocation} loading={locating} loadingLabel="Mendeteksi...">
                       Gunakan GPS Saat Ini

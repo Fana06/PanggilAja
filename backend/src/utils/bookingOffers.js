@@ -305,6 +305,7 @@ export async function estimateBookingDistance(db, {
   customerLat = null,
   customerLng = null,
   customerArea = null,
+  serviceAddress = null,
   serviceCity = null,
   scheduledAt = null,
   genderPreference = "ANY"
@@ -313,6 +314,7 @@ export async function estimateBookingDistance(db, {
     latitude: customerLat,
     longitude: customerLng,
     areaLabel: customerArea,
+    serviceArea: serviceAddress,
     city: serviceCity
   });
   const mitras = await db.user.findMany({
