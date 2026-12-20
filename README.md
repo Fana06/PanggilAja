@@ -64,7 +64,11 @@ Compose hanya menggunakan `POSTGRES_*` untuk menginisialisasi volume yang masih 
 
 ## Akun demo
 
-Semua akun di bawah dibuat oleh seed awal. Ganti password dan secret sebelum aplikasi dipakai di luar lingkungan demo.
+Semua akun di bawah dibuat oleh seed awal dan **hanya untuk lingkungan lokal/development**:
+
+- Tombol isi otomatis akun demo di halaman Login hanya muncul saat `npm run dev`; build production tidak memuat kredensial demo.
+- Saat `NODE_ENV=production`, backend menolak login, sesi, dan pendaftaran untuk email berdomain `@panggilaja.local`.
+- Seed menolak berjalan saat `NODE_ENV=production`, dan tidak pernah menimpa password/status akun yang sudah ada.
 
 | Role | Email | Password |
 |---|---|---|
@@ -95,7 +99,7 @@ npm run build            # Build frontend untuk production
 npm run db:generate      # Generate Prisma Client
 npm run db:push          # Sinkronkan schema ke database (praktis untuk prototype)
 npm run db:migrate       # Buat migration Prisma untuk pengembangan tim
-npm run db:seed          # Isi/update data demo
+npm run db:seed          # Isi data demo yang belum ada (tidak menimpa data lama)
 npm run db:setup         # Generate + apply initial migration + seed
 npm run db:deploy        # Apply committed migrations
 ```

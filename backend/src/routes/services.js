@@ -7,8 +7,10 @@ import { writeAudit } from "../utils/audit.js";
 import { calculateBaseTariff, roundTransportationFee } from "../utils/pricing.js";
 import { cleaningTitleKeywords } from "../utils/cleaningScope.js";
 import { serviceInput, serviceUpdateInput } from "../utils/serviceValidation.js";
+import { requireUuidParams } from "../utils/params.js";
 
 const router = Router();
+requireUuidParams(router, { id: "ID layanan atau add-on tidak valid." });
 
 export { calculateBaseTariff, roundTransportationFee };
 const cleaningServiceFilter = () => ({

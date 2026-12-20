@@ -9,8 +9,10 @@ import {
   REQUIRED_VERIFICATION_DOCUMENT_TYPES
 } from "../utils/mitraRequirements.js";
 import { mitraIsAvailable, mitraMatchesBooking } from "../utils/bookingMatching.js";
+import { requireUuidParams } from "../utils/params.js";
 
 const router = Router();
+requireUuidParams(router, { id: "ID tidak valid.", userId: "ID pengguna tidak valid.", bookingId: "ID pesanan tidak valid." });
 router.use(authenticate, authorize("ADMIN"), requireActiveAccount);
 
 router.get("/stats", asyncHandler(async (req, res) => {

@@ -101,7 +101,7 @@ export default function MitraOverview() {
           {withdrawError && <Alert type="error" onClose={() => setWithdrawError("")}>{withdrawError}</Alert>}
           <button className="button button-primary" type="submit" disabled={withdrawing || !canWithdraw}>{withdrawing ? "Mengajukan..." : "Ajukan Pencairan"}</button>
         </form>
-        <div className="revenue-footer"><span>Nilai pesanan selesai</span><strong>{formatCurrency(stats?.grossCompletedValue)}</strong></div>
+        <div className="revenue-footer"><span>Pendapatan dari pesanan selesai</span><strong>{formatCurrency(stats?.completedEarnings)}</strong></div>
         <Link className="text-link wallet-history-link" to="/mitra/wallet">Lihat riwayat transaksi <Icon name="arrowRight" size={15} /></Link>
       </section>
     </div>
