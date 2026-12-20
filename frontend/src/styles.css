@@ -1570,3 +1570,27 @@ tbody tr:hover td { background: #FAFBFD; }
   .auth-form-card { padding: 24px 18px; }
   .mitra-hero-side .superapp-hero-cta { flex: 1; }
 }
+
+/* Log audit Admin */
+.muted { color: var(--muted); }
+.audit-filters { padding: 16px; display: grid; grid-template-columns: minmax(220px, 2fr) repeat(4, minmax(140px, 1fr)) auto; gap: 12px; align-items: end; border-bottom: 1px solid var(--line); }
+.audit-filters .field-label { margin: 0; }
+.audit-filter-actions { display: flex; gap: 8px; }
+.audit-table td { vertical-align: top; }
+.audit-time { white-space: nowrap; font-size: var(--font-xs); }
+.audit-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audit-table + .wallet-pagination, .table-wrap + .wallet-pagination { padding: 0 16px 16px; }
+@media (max-width: 1180px) {
+  .audit-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audit-filter-search { grid-column: 1 / -1; }
+}
+@media (max-width: 680px) {
+  .audit-filters { grid-template-columns: 1fr; }
+  .audit-filter-actions > .button { flex: 1; }
+  .audit-table thead { display: none; }
+  .audit-table, .audit-table tbody, .audit-table tr, .audit-table td { display: block; width: 100%; }
+  .audit-table tr { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .audit-table td { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; padding: 4px 0; border: 0; overflow-wrap: anywhere; }
+  .audit-table td::before { content: attr(data-label); color: var(--muted); font-size: var(--font-xs); font-weight: 600; }
+  .audit-id { max-width: 100%; }
+}

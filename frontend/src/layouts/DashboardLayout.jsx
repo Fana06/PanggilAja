@@ -20,7 +20,8 @@ const menus = {
     { label: "Verifikasi Mitra", to: "/admin/mitras", icon: "shield" },
     { label: "Pengguna", to: "/admin/users", icon: "users" },
     { label: "Semua Pesanan", to: "/admin/bookings", icon: "calendar" },
-    { label: "Pembayaran & Klaim", to: "/admin/operations", icon: "shield" }
+    { label: "Pembayaran & Klaim", to: "/admin/operations", icon: "shield" },
+    { label: "Log Audit", to: "/admin/audit-logs", icon: "file" }
   ],
   MITRA: [
     { label: "Ringkasan", to: "/mitra", icon: "dashboard", end: true },

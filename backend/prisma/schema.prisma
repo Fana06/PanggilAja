@@ -494,6 +494,7 @@ model AuditLog {
 
   @@index([actorId, createdAt])
   @@index([entityType, entityId])
+  @@index([createdAt])
   @@map("audit_logs")
 }
 

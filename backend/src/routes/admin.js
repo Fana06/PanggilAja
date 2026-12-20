@@ -9,6 +9,7 @@ import {
   REQUIRED_VERIFICATION_DOCUMENT_TYPES
 } from "../utils/mitraRequirements.js";
 import { mitraIsAvailable, mitraMatchesBooking } from "../utils/bookingMatching.js";
+import { AUDIT_LOG_PAGE_SIZE, auditLogQuerySchema, buildAuditLogWhere } from "../utils/auditLogQuery.js";
 
 const router = Router();
 router.use(authenticate, authorize("ADMIN"), requireActiveAccount);
@@ -401,6 +402,35 @@ router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
   });
   await writeAudit({ actorId: req.user.id, action: `WITHDRAWAL_${updated.status}`, entityType: "MitraWithdrawal", entityId: withdrawal.id });
   res.json({ withdrawal: updated, message: input.decision === "PAID" ? "Pencairan ditandai selesai." : "Permintaan pencairan ditolak." });
+}));
+
+// Log audit hanya dapat dibaca Admin (router ini sudah dibatasi authorize("ADMIN")).
+// Sengaja tidak ada endpoint ubah/hapus agar jejak audit tidak dapat diubah dari aplikasi.
+router.get("/audit-logs", asyncHandler(async (req, res) => {
+  const input = auditLogQuerySchema.parse(req.query);
+  const where = buildAuditLogWhere(input);
+  const [logs, total, actions, entityTypes] = await Promise.all([
+    prisma.auditLog.findMany({
+      where,
+      include: { actor: { select: { id: true, name: true, email: true, role: true } } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (input.page - 1) * AUDIT_LOG_PAGE_SIZE,
+      take: AUDIT_LOG_PAGE_SIZE
+    }),
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({ distinct: ["action"], select: { action: true }, orderBy: { action: "asc" } }),
+    prisma.auditLog.findMany({ distinct: ["entityType"], select: { entityType: true }, orderBy: { entityType: "asc" } })
+  ]);
+  res.json({
+    logs,
+    total,
+    page: input.page,
+    pageSize: AUDIT_LOG_PAGE_SIZE,
+    filters: {
+      actions: actions.map(({ action }) => action),
+      entityTypes: entityTypes.map(({ entityType }) => entityType)
+    }
+  });
 }));
 
 router.patch("/bookings/:id/assign", asyncHandler(async (req, res) => {
