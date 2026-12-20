@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useCallback, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
 import { BrandMark, Icon } from "../components/Icons";
 import { CleaningHeroIllustration } from "../components/CleaningIllustrations";
+import GoogleAuthButton from "../components/GoogleAuthButton";
 import PasswordField from "../components/PasswordField";
 import {
   DEFAULT_MITRA_BUSINESS_TYPE,
@@ -11,27 +12,71 @@ import {
 } from "../utils/mitraRequirements";
 
 export default function RegisterPage() {
-  const { register, login } = useAuth();
+  const { register, login, prefillGoogleRegistration } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefillState = location.state || {};
   const [role, setRole] = useState("CUSTOMER");
-  const [form, setForm] = useState({ name: "", email: "", password: "", passwordConfirm: "", businessType: DEFAULT_MITRA_BUSINESS_TYPE, phone: "", city: "" });
+  const [googleVerified, setGoogleVerified] = useState(false);
+  const [form, setForm] = useState({
+    name: prefillState.prefillName || "",
+    email: prefillState.prefillEmail || "",
+    password: "",
+    passwordConfirm: "",
+    businessType: DEFAULT_MITRA_BUSINESS_TYPE,
+    phone: "",
+    city: ""
+  });
   const [feedback, setFeedback] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const passwordMismatch = form.passwordConfirm.length > 0 && form.password !== form.passwordConfirm;
+  const phoneValid = /^\+?[0-9][0-9\s().-]{5,29}$/.test(form.phone.trim());
+  const cityValid = form.city.trim().length >= 2;
   const valid = form.name.trim().length >= 2
     && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)
+    && phoneValid
+    && cityValid
     && form.password.length >= 8
     && form.password === form.passwordConfirm
     && (role !== "MITRA" || form.businessType === DEFAULT_MITRA_BUSINESS_TYPE);
+
+  const handleGooglePrefill = useCallback(async (credential) => {
+    setFeedback(null);
+    setSubmitting(true);
+    try {
+      const result = await prefillGoogleRegistration(credential);
+      setGoogleVerified(true);
+      setForm((current) => ({
+        ...current,
+        email: result.email || current.email,
+        name: current.name.trim() ? current.name : (result.name || "")
+      }));
+      setFeedback({
+        type: "success",
+        message: "Email Google berhasil diverifikasi. Lengkapi data registrasi dan buat password untuk akun PanggilAja Anda."
+      });
+    } catch (error) {
+      setGoogleVerified(false);
+      setFeedback({ type: "error", message: error.message });
+    } finally {
+      setSubmitting(false);
+    }
+  }, [prefillGoogleRegistration]);
+
+  const clearGoogleEmail = () => {
+    setGoogleVerified(false);
+    setForm((current) => ({ ...current, email: "" }));
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     if (!valid) return;
     setFeedback(null);
     setSubmitting(true);
     try {
-      const result = await register({ ...form, role });
+      const result = await register({ ...form, role, useGoogle: googleVerified });
       if (role === "MITRA") {
         try {
           await login({ email: form.email, password: form.password });
@@ -77,7 +122,7 @@ export default function RegisterPage() {
           </div>
         </section>
         <section className="register-card">
-          <div className="auth-heading"><div className="eyebrow">BUAT AKUN BARU</div><h2>Daftar PanggilAja</h2><p>Pilih tipe akun, lalu lengkapi informasi di bawah.</p></div>
+          <div className="auth-heading"><div className="eyebrow">BUAT AKUN BARU</div><h2>Daftar PanggilAja</h2><p>Pilih tipe akun, gunakan Google atau ketik email manual, lalu buat password dan lengkapi data Anda.</p></div>
           <Alert type={feedback?.type}>{feedback?.message}</Alert>
           <div className="role-choice">
             <button type="button" className={role === "CUSTOMER" ? "selected" : ""} aria-pressed={role === "CUSTOMER"} onClick={() => setRole("CUSTOMER")}>
@@ -91,6 +136,15 @@ export default function RegisterPage() {
               <small>Menawarkan layanan kebersihan</small>
             </button>
           </div>
+          <div className="google-register-box">
+            <GoogleAuthButton
+              mode="signup"
+              onCredential={handleGooglePrefill}
+              onError={(msg) => setFeedback({ type: "error", message: msg })}
+              disabled={submitting}
+            />
+          </div>
+          <div className="auth-divider"><span />lengkapi data akun<span /></div>
           <form onSubmit={submit} className="form-stack">
             <label className="field-label">Nama lengkap<input value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Nama Anda" required minLength={2} /></label>
             {role === "MITRA" && <>
@@ -100,10 +154,27 @@ export default function RegisterPage() {
               <p className="field-hint">Saat ini PanggilAja menerima mitra jasa kebersihan. Nama usaha dapat dilengkapi setelah masuk ke profil.</p>
             </>}
             <div className="form-grid-two">
-              <label className="field-label">Email<input type="email" value={form.email} onChange={(e) => update("email", e.target.value)} placeholder="nama@email.com" required /></label>
-              <label className="field-label">Nomor HP<input type="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="08xxxxxxxxxx" maxLength={30} pattern="\+?[0-9][0-9\s().-]{5,29}" title="Masukkan nomor telepon yang valid." /></label>
+              <div className="field-label">
+                <div className="inline-email-header">
+                  <span>Email</span>
+                  {googleVerified && (
+                    <span className="google-verified-badge">
+                      ✓ Terverifikasi Google · <button type="button" className="text-link-btn" onClick={clearGoogleEmail}>Ganti</button>
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => update("email", e.target.value)}
+                  placeholder="nama@email.com"
+                  readOnly={googleVerified}
+                  required
+                />
+              </div>
+              <label className="field-label">Nomor HP<input type="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="08xxxxxxxxxx" required maxLength={30} pattern="\+?[0-9][0-9\s().-]{5,29}" title="Masukkan nomor telepon yang valid." /></label>
             </div>
-            <label className="field-label">Kota / domisili<input value={form.city} onChange={(e) => update("city", e.target.value)} placeholder="Contoh: Yogyakarta" /></label>
+            <label className="field-label">Kota / domisili<input value={form.city} onChange={(e) => update("city", e.target.value)} placeholder="Contoh: Yogyakarta" required minLength={2} maxLength={80} /></label>
             <label className="field-label">Password<PasswordField autoComplete="new-password" value={form.password} onChange={(e) => update("password", e.target.value)} placeholder="Minimal 8 karakter" required /></label>
             <label className="field-label">Konfirmasi Password<PasswordField autoComplete="new-password" value={form.passwordConfirm} onChange={(e) => update("passwordConfirm", e.target.value)} placeholder="Ulangi password" required aria-invalid={passwordMismatch} aria-describedby={passwordMismatch ? "password-confirm-error" : undefined} /></label>
             {passwordMismatch && <p className="field-error" id="password-confirm-error" role="alert">Konfirmasi password tidak cocok.</p>}

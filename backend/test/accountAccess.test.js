@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canAuthenticateUser, hasActiveOperationalAccess } from "../src/utils/accountAccess.js";
+import { ALLOWED_ADMIN_EMAIL, canAuthenticateUser, hasActiveOperationalAccess, isAllowedAdminAccount } from "../src/utils/accountAccess.js";
 
 const user = (role, status, verificationStatus) => ({
   role,
@@ -31,4 +31,15 @@ test("customer and admin session access remains status-gated", () => {
   assert.equal(hasActiveOperationalAccess(user("ADMIN", "ACTIVE")), true);
   assert.equal(canAuthenticateUser(user("CUSTOMER", "PENDING")), false);
   assert.equal(canAuthenticateUser(user("ADMIN", "SUSPENDED")), false);
+});
+
+test("admin login is restricted to panggilaja.admin@gmail.com (plus local demo outside production)", () => {
+  assert.equal(ALLOWED_ADMIN_EMAIL, "panggilaja.admin@gmail.com");
+  assert.equal(isAllowedAdminAccount({ role: "ADMIN", email: "panggilaja.admin@gmail.com" }, { NODE_ENV: "production" }), true);
+  assert.equal(isAllowedAdminAccount({ role: "ADMIN", email: "PanggilAja.Admin@gmail.com" }, { NODE_ENV: "production" }), true);
+  assert.equal(isAllowedAdminAccount({ role: "ADMIN", email: "admin@panggilaja.local" }, { NODE_ENV: "development" }), true);
+  assert.equal(isAllowedAdminAccount({ role: "ADMIN", email: "admin@panggilaja.local" }, { NODE_ENV: "production" }), false);
+  assert.equal(isAllowedAdminAccount({ role: "ADMIN", email: "other@gmail.com" }, { NODE_ENV: "production" }), false);
+  assert.equal(isAllowedAdminAccount({ role: "ADMIN", email: "other@gmail.com" }, { NODE_ENV: "development" }), false);
+  assert.equal(isAllowedAdminAccount({ role: "CUSTOMER", email: "other@gmail.com" }, { NODE_ENV: "production" }), true);
 });

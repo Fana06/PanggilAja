@@ -1,3 +1,18 @@
+export const ALLOWED_ADMIN_EMAIL = "panggilaja.admin@gmail.com";
+
+export function isAllowedAdminAccount(user, env = process.env) {
+  if (!user || user.role !== "ADMIN") {
+    return true;
+  }
+
+  const email = String(user.email || "").trim().toLowerCase();
+  if (email === ALLOWED_ADMIN_EMAIL) {
+    return true;
+  }
+
+  return env.NODE_ENV !== "production" && email === "admin@panggilaja.local";
+}
+
 export function canAuthenticateUser(user) {
   if (!user || user.status === "SUSPENDED") return false;
   if (user.role === "MITRA" && user.mitraProfile?.businessType !== "CLEANING") return false;
