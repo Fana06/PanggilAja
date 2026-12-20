@@ -11,6 +11,7 @@ import AdminUsersPage from "./pages/admin/AdminUsersPage";
 import AdminBookingsPage from "./pages/admin/AdminBookingsPage";
 import AdminServicesPage from "./pages/admin/AdminServicesPage";
 import AdminOperationsPage from "./pages/admin/AdminOperationsPage";
+import AdminAuditLogPage from "./pages/admin/AdminAuditLogPage";
 import MitraOverview from "./pages/mitra/MitraOverview";
 import MitraBookingsPage from "./pages/mitra/MitraBookingsPage";
 import MitraWalletPage from "./pages/mitra/MitraWalletPage";
@@ -49,6 +50,7 @@ function AppRoutes() {
           <Route path="/admin/bookings" element={<AdminBookingsPage />} />
           <Route path="/admin/services" element={<AdminServicesPage />} />
           <Route path="/admin/operations" element={<AdminOperationsPage />} />
+          <Route path="/admin/audit-logs" element={<AdminAuditLogPage />} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute roles={["MITRA"]} />}>
