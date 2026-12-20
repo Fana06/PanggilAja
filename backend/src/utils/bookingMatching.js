@@ -106,6 +106,7 @@ export function resolveCandidateDistanceKm(profile, booking) {
     latitude: booking?.customerLat,
     longitude: booking?.customerLng,
     areaLabel: booking?.customerArea,
+    serviceArea: booking?.serviceAddress,
     city: booking?.serviceCity
   });
   return computeMitraDistanceKm(customerPoint, profile)?.distanceKm ?? null;

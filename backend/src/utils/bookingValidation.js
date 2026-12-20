@@ -42,11 +42,12 @@ export const bookingInput = z.object({
 }).strict().superRefine((data, context) => {
   const hasCoords = Number.isFinite(data.customerLat) && Number.isFinite(data.customerLng)
     && (data.customerLat !== 0 || data.customerLng !== 0);
-  if (data.transportationDistance === undefined && !hasCoords && !data.customerArea) {
+  const hasLocationFallback = Boolean(data.customerArea) || Boolean(data.serviceCity?.trim());
+  if (data.transportationDistance === undefined && !hasCoords && !hasLocationFallback) {
     context.addIssue({
       code: "custom",
       path: ["transportationDistance"],
-      message: "Pilih titik lokasi/area kos atau isi estimasi jarak transportasi."
+      message: "Isi alamat & kota layanan atau gunakan lokasi saat ini untuk menghitung jarak."
     });
   }
 });

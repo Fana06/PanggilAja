@@ -1720,3 +1720,8 @@ tbody tr:hover td { background: #FAFBFD; }
   .wallet-admin-stats { grid-template-columns: 1fr; }
   .geo-coord-bar > .button { width: 100%; }
 }
+
+.location-quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.gps-locked-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius-md); background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: var(--font-xs); }
+.gps-locked-banner strong { display: block; font-size: var(--font-xs); }
+.gps-locked-banner small { color: #047857; line-height: 1.4; }

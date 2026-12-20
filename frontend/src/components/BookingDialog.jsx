@@ -18,6 +18,7 @@ const ROOM_PRESETS = [
 
 const emptyForm = {
   serviceAddress: "",
+  addressLandmark: "",
   serviceCity: "",
   customerArea: "",
   customerLat: null,
@@ -88,12 +89,9 @@ export function validateBookingForm(form, now = new Date()) {
   else if (city.length < 2) errors.serviceCity = "Kota / kabupaten minimal 2 huruf.";
   else if (!cityPattern.test(city)) errors.serviceCity = "Gunakan huruf saja, contoh: Yogyakarta atau Kab. Bantul.";
 
-  const hasCoords = form.customerLat !== null && form.customerLng !== null && Number.isFinite(Number(form.customerLat)) && Number.isFinite(Number(form.customerLng));
   if (form.useManualDistance) {
     const distance = numberError(form.transportationDistance, { label: "Jarak", min: 0, max: 1000 });
     if (distance) errors.transportationDistance = distance;
-  } else if (!form.customerArea && !hasCoords) {
-    errors.customerArea = "Pilih zona area lokasi atau aktifkan GPS agar jarak Mitra terhitung otomatis.";
   }
 
   const length = numberError(form.roomLength, { label: "Panjang kamar", min: 1, max: 100 });
@@ -123,13 +121,14 @@ function FieldError({ id, message }) {
 
 export default function BookingDialog({ service, addons = [], onClose, onCreated }) {
   const [form, setForm] = useState(emptyForm);
-  const [baselineForm, setBaselineForm] = useState(emptyForm);
+  const [savedProfile, setSavedProfile] = useState(null);
   const [touched, setTouched] = useState({});
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationHint, setLocationHint] = useState("");
+  const [gpsActive, setGpsActive] = useState(false);
   const [distanceEstimate, setDistanceEstimate] = useState(null);
   const [estimatingDistance, setEstimatingDistance] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -140,7 +139,7 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
   const showError = (name) => (submitted || touched[name]) ? errors[name] : "";
   const touch = (name) => setTouched((current) => ({ ...current, [name]: true }));
   const update = (patch) => setForm((current) => ({ ...current, ...patch }));
-  const dirty = JSON.stringify(form) !== JSON.stringify(baselineForm);
+  const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm);
 
   const requestClose = () => {
     if (saving) return;
@@ -186,30 +185,12 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Prefill alamat & area kos tersimpan dari profil Customer saat dialog dibuka.
+  // Simpan referensi profil hanya jika Customer menekan "Salin dari Profil", tanpa mengisi otomatis di awal.
   useEffect(() => {
     let active = true;
     api("/profile")
       .then((res) => {
-        if (!active || !res?.profile) return;
-        const p = res.profile;
-        const preset = UMY_AREA_PRESETS.find((item) => item.label === p.areaLabel);
-        const prefill = {
-          serviceAddress: p.address || "",
-          serviceCity: p.city || preset?.city || "",
-          customerArea: p.areaLabel || "",
-          customerLat: p.latitude ?? preset?.latitude ?? null,
-          customerLng: p.longitude ?? preset?.longitude ?? null
-        };
-        setBaselineForm((curr) => ({ ...curr, ...prefill }));
-        setForm((curr) => ({
-          ...curr,
-          serviceAddress: curr.serviceAddress || prefill.serviceAddress,
-          serviceCity: curr.serviceCity || prefill.serviceCity,
-          customerArea: curr.customerArea || prefill.customerArea,
-          customerLat: curr.customerLat ?? prefill.customerLat,
-          customerLng: curr.customerLng ?? prefill.customerLng
-        }));
+        if (active && res?.profile) setSavedProfile(res.profile);
       })
       .catch(() => {});
     return () => { active = false; };
@@ -218,7 +199,9 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
   // Estimasi jarak otomatis antara Mitra terdekat & lokasi Customer.
   useEffect(() => {
     if (form.useManualDistance) return;
-    if (!form.customerArea && (form.customerLat === null || form.customerLng === null)) {
+    const hasCoords = form.customerLat !== null && form.customerLng !== null;
+    const hasLocation = hasCoords || Boolean(form.customerArea) || form.serviceCity.trim().length >= 2;
+    if (!hasLocation) {
       setDistanceEstimate(null);
       return;
     }
@@ -232,8 +215,9 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
         const res = await api("/bookings/estimate-distance", {
           method: "POST",
           body: {
-            ...(form.customerLat !== null && form.customerLng !== null ? { customerLat: Number(form.customerLat), customerLng: Number(form.customerLng) } : {}),
+            ...(hasCoords ? { customerLat: Number(form.customerLat), customerLng: Number(form.customerLng) } : {}),
             ...(form.customerArea ? { customerArea: form.customerArea } : {}),
+            ...(form.serviceAddress.trim() ? { serviceAddress: form.serviceAddress.trim() } : {}),
             ...(form.serviceCity.trim() ? { serviceCity: form.serviceCity.trim() } : {}),
             ...(scheduledAt ? { scheduledAt } : {}),
             ...(form.genderPreference ? { genderPreference: form.genderPreference } : {})
@@ -245,13 +229,14 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
       } finally {
         if (!cancelled) setEstimatingDistance(false);
       }
-    }, 220);
+    }, 240);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [form.useManualDistance, form.customerArea, form.customerLat, form.customerLng, form.serviceCity, form.scheduleDate, form.scheduleTime, form.genderPreference]);
+  }, [form.useManualDistance, form.customerArea, form.customerLat, form.customerLng, form.serviceAddress, form.serviceCity, form.scheduleDate, form.scheduleTime, form.genderPreference]);
 
   const handleAreaSelect = (areaLabel) => {
     const preset = UMY_AREA_PRESETS.find((item) => item.label === areaLabel);
     setLocationHint("");
+    setGpsActive(false);
     update({
       customerArea: areaLabel,
       customerLat: preset?.latitude ?? null,
@@ -262,27 +247,70 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
     touch("customerArea");
   };
 
+  const applySavedProfileLocation = () => {
+    if (!savedProfile) return;
+    const preset = UMY_AREA_PRESETS.find((item) => item.label === savedProfile.areaLabel);
+    setGpsActive(savedProfile.latitude != null && savedProfile.longitude != null);
+    setLocationHint("Alamat profil disalin. Anda tetap bebas mengedit detail alamat di bawah.");
+    update({
+      serviceAddress: savedProfile.address || form.serviceAddress,
+      serviceCity: savedProfile.city || preset?.city || form.serviceCity,
+      customerArea: savedProfile.areaLabel || form.customerArea,
+      customerLat: savedProfile.latitude ?? preset?.latitude ?? null,
+      customerLng: savedProfile.longitude ?? preset?.longitude ?? null,
+      useManualDistance: false
+    });
+  };
+
+  const clearGpsLocation = () => {
+    const preset = UMY_AREA_PRESETS.find((item) => item.label === form.customerArea);
+    setGpsActive(false);
+    setLocationHint("");
+    update({
+      customerLat: preset?.latitude ?? null,
+      customerLng: preset?.longitude ?? null
+    });
+  };
+
   const detectGpsLocation = () => {
     if (!navigator.geolocation) {
-      setLocationHint("Browser tidak mendukung deteksi GPS. Pilih Zona / Area kos terdekat.");
+      setLocationHint("Browser tidak mendukung deteksi GPS. Isi alamat lengkap & kota secara manual di bawah.");
       return;
     }
     setLocating(true);
     setLocationHint("");
     navigator.geolocation.getCurrentPosition(
-      (position) => {
+      async (position) => {
+        const lat = Number(position.coords.latitude.toFixed(6));
+        const lng = Number(position.coords.longitude.toFixed(6));
+        let reverse = null;
+        try {
+          const revRes = await api("/bookings/reverse-geocode", { method: "POST", body: { latitude: lat, longitude: lng } });
+          reverse = revRes?.location || null;
+        } catch {
+          reverse = null;
+        }
+        setGpsActive(true);
         update({
-          customerLat: Number(position.coords.latitude.toFixed(6)),
-          customerLng: Number(position.coords.longitude.toFixed(6)),
-          useManualDistance: false
+          customerLat: lat,
+          customerLng: lng,
+          useManualDistance: false,
+          ...(reverse?.areaLabel ? { customerArea: reverse.areaLabel } : {}),
+          ...(reverse?.city ? { serviceCity: reverse.city } : {}),
+          ...(reverse?.address && !form.serviceAddress.trim() ? { serviceAddress: reverse.address } : {})
         });
-        touch("customerArea");
+        touch("serviceAddress");
+        touch("serviceCity");
         setLocating(false);
-        setLocationHint("Titik GPS terbaca. Estimasi jarak dihitung otomatis terhadap Mitra terdekat.");
+        setLocationHint(
+          reverse?.address
+            ? "Lokasi saat ini aktif. Lengkapi nomor kamar/patokan pada detail alamat jika perlu."
+            : "Titik GPS saat ini aktif. Lengkapi alamat detail & kota di bawah."
+        );
       },
       () => {
         setLocating(false);
-        setLocationHint("Izin lokasi ditolak atau GPS tidak tersedia. Pilih Zona / Area kos terdekat.");
+        setLocationHint("Izin lokasi ditolak atau GPS tidak tersedia. Isi alamat manual & pilih kecamatan terdekat.");
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
@@ -339,12 +367,15 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
       focusFirstError(currentErrors);
       return;
     }
+    const combinedAddress = form.addressLandmark.trim()
+      ? `${form.serviceAddress.trim()} (${form.addressLandmark.trim()})`.slice(0, 300)
+      : form.serviceAddress.trim();
     const scheduledAt = combineSchedule(form.scheduleDate, form.scheduleTime);
     setSaving(true);
     try {
       const body = {
         serviceId: service.id,
-        serviceAddress: form.serviceAddress.trim(),
+        serviceAddress: combinedAddress,
         serviceCity: form.serviceCity.trim(),
         notes: form.notes.trim(),
         scheduledAt: scheduledAt.toISOString(),
@@ -380,35 +411,90 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
           <Alert type="error">{error}</Alert>
 
           <fieldset className="booking-section">
-            <legend><span>1</span>Lokasi layanan &amp; jarak otomatis</legend>
-            <label className="field-label" data-field="serviceAddress"><span>Alamat lengkap <span className="required-indicator">*</span></span>
-              <textarea rows={2} maxLength={300} value={form.serviceAddress} onChange={(e) => update({ serviceAddress: e.target.value })} placeholder="Contoh: Jl. Brawijaya Tamantirto Gg. Teratai No. 8, Kasihan" autoComplete="street-address" {...inputProps("serviceAddress")} />
+            <legend><span>1</span>Alamat &amp; titik lokasi layanan</legend>
+
+            <div className="location-quick-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                onClick={detectGpsLocation}
+                loading={locating}
+                loadingLabel="Mendeteksi lokasi..."
+              >
+                📍 Gunakan Lokasi Saat Ini
+              </Button>
+              {savedProfile && (savedProfile.address || savedProfile.areaLabel) && (
+                <Button type="button" variant="ghost" size="small" onClick={applySavedProfileLocation}>
+                  Salin Alamat Profil
+                </Button>
+              )}
+            </div>
+
+            {gpsActive && form.customerLat !== null && form.customerLng !== null && (
+              <div className="gps-locked-banner" role="status">
+                <div>
+                  <strong>📍 Lokasi saat ini aktif</strong>
+                  <small>
+                    Koordinat: {Number(form.customerLat).toFixed(5)}, {Number(form.customerLng).toFixed(5)}
+                    {form.customerArea ? ` · Area terdekat: ${form.customerArea}` : ""}
+                  </small>
+                </div>
+                <button type="button" className="text-link-button" onClick={clearGpsLocation}>Hapus titik</button>
+              </div>
+            )}
+
+            {locationHint && <small className="booking-field-hint">{locationHint}</small>}
+
+            <label className="field-label" data-field="serviceAddress">
+              <span>Alamat lengkap (isi manual: jalan, nama kos, RT/RW) <span className="required-indicator">*</span></span>
+              <textarea
+                rows={2}
+                maxLength={240}
+                value={form.serviceAddress}
+                onChange={(e) => update({ serviceAddress: e.target.value })}
+                placeholder="Contoh: Kos Putri Melati, Jl. Brawijaya No. 12, Tamantirto, Kasihan"
+                autoComplete="street-address"
+                {...inputProps("serviceAddress")}
+              />
               <FieldError id="booking-serviceAddress-error" message={showError("serviceAddress")} />
             </label>
-            <label className="field-label" data-field="serviceCity"><span>Kota / Kabupaten <span className="required-indicator">*</span></span>
-              <input value={form.serviceCity} onChange={(e) => update({ serviceCity: e.target.value })} placeholder="Contoh: Bantul atau Yogyakarta" maxLength={80} autoComplete="address-level2" {...inputProps("serviceCity")} />
-              <FieldError id="booking-serviceCity-error" message={showError("serviceCity")} />
-            </label>
+
+            <div className="booking-grid-two">
+              <label className="field-label" data-field="addressLandmark">
+                <span>Patokan / No. kamar / lantai <span className="field-optional">(opsional)</span></span>
+                <input
+                  value={form.addressLandmark}
+                  onChange={(e) => update({ addressLandmark: e.target.value })}
+                  placeholder="Contoh: Kamar B-04 Lt. 2, pagar hijau"
+                  maxLength={80}
+                />
+              </label>
+              <label className="field-label" data-field="serviceCity">
+                <span>Kota / Kabupaten <span className="required-indicator">*</span></span>
+                <input
+                  value={form.serviceCity}
+                  onChange={(e) => update({ serviceCity: e.target.value })}
+                  placeholder="Contoh: Bantul / Sleman / Yogyakarta"
+                  maxLength={80}
+                  autoComplete="address-level2"
+                  {...inputProps("serviceCity")}
+                />
+                <FieldError id="booking-serviceCity-error" message={showError("serviceCity")} />
+              </label>
+            </div>
 
             {!form.useManualDistance ? (
               <div className="booking-location-box" data-field="customerArea">
                 <label className="field-label">
-                  <span>Zona / area kos (sekitar UMY) <span className="required-indicator">*</span></span>
-                  <div className="geo-coord-bar">
-                    <select value={form.customerArea} onChange={(e) => handleAreaSelect(e.target.value)} {...inputProps("customerArea")}>
-                      <option value="">Pilih zona / area lokasi kos...</option>
-                      {UMY_AREA_PRESETS.map((preset) => (
-                        <option key={preset.id} value={preset.label}>{preset.label} ({preset.city})</option>
-                      ))}
-                    </select>
-                    <Button type="button" variant="secondary" onClick={detectGpsLocation} loading={locating} loadingLabel="Mencari GPS...">
-                      Gunakan GPS
-                    </Button>
-                  </div>
-                  <FieldError id="booking-customerArea-error" message={showError("customerArea")} />
+                  <span>Zona / kecamatan sekitar kampus <span className="field-optional">(opsional jika sudah pakai GPS atau isi kota)</span></span>
+                  <select value={form.customerArea} onChange={(e) => handleAreaSelect(e.target.value)}>
+                    <option value="">Otomatis dari GPS / Kota — atau pilih zona terdekat...</option>
+                    {UMY_AREA_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.label}>{preset.label} ({preset.city})</option>
+                    ))}
+                  </select>
                 </label>
-
-                {locationHint && <small className="booking-field-hint">{locationHint}</small>}
 
                 {(estimatingDistance || distanceEstimate) && (
                   <div className="distance-estimate-card" role="status">
@@ -428,8 +514,8 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
                       <div className="distance-estimate-meta">
                         <span>
                           {distanceEstimate.nearestMitraArea
-                            ? `Basis Mitra terdekat: ${distanceEstimate.nearestMitraArea} (${distanceEstimate.matchedCount || 0} Mitra cocok)`
-                            : "Menggunakan acuan jarak kampus UMY (belum ada Mitra aktif di jadwal ini)"}
+                            ? `Basis Mitra terdekat: ${distanceEstimate.nearestMitraArea} (${distanceEstimate.matchedCount || 0} Mitra tersedia untuk jadwal & preferensi ini)`
+                            : "Menggunakan acuan jarak kampus UMY (Mitra disesuaikan saat konfirmasi penawaran)"}
                         </span>
                         <small>
                           2 km pertama gratis · Kelebihan {String(transportBreakdown.extraKm).replace(".", ",")} km → dibulatkan {transportBreakdown.roundedExtraKm} km (&lt;0,5 km ke bawah, ≥0,5 km ke atas) × Rp2.000 = {formatCurrency(transportationFee)} (100% untuk Mitra).
@@ -440,7 +526,7 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
                 )}
 
                 <button type="button" className="text-link-button" onClick={() => update({ useManualDistance: true })}>
-                  Lokasi tidak ada di daftar? Hitung estimasi jarak manual
+                  Ingin masukkan perkiraan jarak sendiri? Hitung jarak manual
                 </button>
               </div>
             ) : (

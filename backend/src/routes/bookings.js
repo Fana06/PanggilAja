@@ -22,7 +22,7 @@ import { bookingInput, validateBookingSchedule } from "../utils/bookingValidatio
 import { mitraIsAvailable } from "../utils/bookingMatching.js";
 import { createMatchingOffers, dispatchNextSequentialOffer, estimateBookingDistance } from "../utils/bookingOffers.js";
 import { calculateMitraEarnings, WALLET_HOLD_HOURS } from "../utils/wallet.js";
-import { computeMitraDistanceKm, resolveLocationPoint, UMY_AREA_PRESETS } from "../utils/geography.js";
+import { computeMitraDistanceKm, resolveLocationPoint, reverseGeocodeCoordinates, UMY_AREA_PRESETS } from "../utils/geography.js";
 import { buildOrderItemCodes, nextFeatureCode } from "../utils/codes.js";
 import { requireUuidParams } from "../utils/params.js";
 import { applyBookingPrivacy, bookingPartySelect } from "../utils/bookingPrivacy.js";
@@ -116,11 +116,21 @@ async function reportMatchingFailure(bookingId, customerId, error) {
   }
 }
 
+router.post("/reverse-geocode", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {
+  const { latitude, longitude } = z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180)
+  }).parse(req.body || {});
+  const location = await reverseGeocodeCoordinates(latitude, longitude);
+  res.json({ location });
+}));
+
 router.post("/estimate-distance", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {
   const input = z.object({
     customerLat: z.number().min(-90).max(90).optional().nullable(),
     customerLng: z.number().min(-180).max(180).optional().nullable(),
     customerArea: z.string().trim().max(80).optional().nullable(),
+    serviceAddress: z.string().trim().max(300).optional().nullable(),
     serviceCity: z.string().trim().max(80).optional().nullable(),
     scheduledAt: z.string().optional().nullable(),
     genderPreference: z.enum(["ANY", "MALE", "FEMALE"]).optional().default("ANY")
@@ -187,6 +197,7 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
       latitude: input.customerLat,
       longitude: input.customerLng,
       areaLabel: input.customerArea,
+      serviceArea: input.serviceAddress,
       city: input.serviceCity
     });
     const autoDistance = !hasCustomDistance
@@ -194,6 +205,7 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
           customerLat: resolvedPoint?.latitude ?? input.customerLat,
           customerLng: resolvedPoint?.longitude ?? input.customerLng,
           customerArea: input.customerArea,
+          serviceAddress: input.serviceAddress,
           serviceCity: input.serviceCity,
           scheduledAt: input.scheduledAt,
           genderPreference: input.genderPreference

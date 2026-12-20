@@ -95,3 +95,83 @@ export function computeMitraDistanceKm(customerPoint, mitraProfile) {
     mitraAreaLabel: mitraPoint.areaLabel
   };
 }
+
+export function findNearestPreset(latitude, longitude) {
+  if (!isValidCoordinates(latitude, longitude)) return null;
+  let best = null;
+  for (const preset of UMY_AREA_PRESETS) {
+    const distanceKm = haversineDistanceKm(latitude, longitude, preset.latitude, preset.longitude);
+    if (distanceKm === null) continue;
+    if (!best || distanceKm < best.distanceKm) {
+      best = { preset, distanceKm };
+    }
+  }
+  return best;
+}
+
+function formatNominatimAddress(data) {
+  const addr = data?.address || {};
+  const streetParts = [
+    addr.road || addr.pedestrian || addr.residential || addr.footway,
+    addr.house_number ? `No. ${addr.house_number}` : null
+  ].filter(Boolean).join(" ");
+  const neighborhoodParts = [
+    addr.neighbourhood || addr.hamlet,
+    addr.village || addr.suburb,
+    addr.city_district || addr.district
+  ].filter(Boolean);
+  const full = [streetParts, ...neighborhoodParts].filter(Boolean).join(", ");
+  const cityRaw = addr.city || addr.county || addr.town || addr.municipality || addr.state_district || "";
+  const city = String(cityRaw).replace(/^(Kabupaten|Kab\.?)\s+/i, "").trim();
+  return { address: full || data?.display_name || "", city };
+}
+
+/**
+ * Reverse geocode koordinat GPS Customer ke alamat jalan & kota menggunakan OpenStreetMap Nominatim,
+ * dengan fallback aman ke preset wilayah Yogyakarta/UMY terdekat agar tidak pernah gagal fatal.
+ */
+export async function reverseGeocodeCoordinates(latitude, longitude, fetchImpl = fetch) {
+  const lat = Number(Number(latitude).toFixed(6));
+  const lng = Number(Number(longitude).toFixed(6));
+  const nearest = findNearestPreset(lat, lng);
+  const fallbackArea = nearest?.preset?.label || UMY_AREA_PRESETS[0].label;
+  const fallbackCity = nearest?.preset?.city || "Bantul";
+
+  if (typeof fetchImpl === "function") {
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&accept-language=id&addressdetails=1`;
+      const response = await fetchImpl(url, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "PanggilAja/1.0 (+https://panggilaja.aquillafazanaufan.my.id)"
+        },
+        signal: AbortSignal.timeout(2500)
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const formatted = formatNominatimAddress(data);
+        if (formatted.address || formatted.city) {
+          return {
+            latitude: lat,
+            longitude: lng,
+            address: formatted.address || fallbackArea,
+            city: formatted.city || fallbackCity,
+            areaLabel: fallbackArea,
+            source: "NOMINATIM"
+          };
+        }
+      }
+    } catch {
+      // Fallback ke preset lokal bila jaringan eksternal lambat atau tidak tersedia.
+    }
+  }
+
+  return {
+    latitude: lat,
+    longitude: lng,
+    address: `Sekitar ${fallbackArea}`,
+    city: fallbackCity,
+    areaLabel: fallbackArea,
+    source: "PRESET_FALLBACK"
+  };
+}
