@@ -5,8 +5,13 @@ import {
   mitraMatchesBooking,
   mitraMatchesWorkSchedule,
   mitraRatingEligible,
-  sortMatchingCandidates
+  resolveCandidateDistanceKm,
+  sortMatchingCandidates,
+  summarizeMitraRating
 } from "./bookingMatching.js";
+
+import { roundTransportationFee } from "./pricing.js";
+import { UMY_AREA_PRESETS, haversineDistanceKm, resolveLocationPoint } from "./geography.js";
 
 async function notifyAdmins(tx, message) {
   const admins = await tx.user.findMany({ where: { role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
@@ -21,20 +26,19 @@ async function computeMitraRatings(tx, mitraIds) {
   if (!mitraIds.length) return new Map();
   const reviews = await tx.review.findMany({
     where: { booking: { mitraId: { in: mitraIds } } },
+    orderBy: { createdAt: "desc" },
     select: { rating: true, booking: { select: { mitraId: true } } }
   });
-  const stats = new Map();
+  const byMitra = new Map();
   for (const review of reviews) {
     const mitraId = review.booking?.mitraId;
     if (!mitraId) continue;
-    const entry = stats.get(mitraId) || { sum: 0, count: 0 };
-    entry.sum += Number(review.rating);
-    entry.count += 1;
-    stats.set(mitraId, entry);
+    if (!byMitra.has(mitraId)) byMitra.set(mitraId, []);
+    byMitra.get(mitraId).push(review);
   }
   const result = new Map();
-  for (const [mitraId, entry] of stats.entries()) {
-    result.set(mitraId, { count: entry.count, average: entry.sum / entry.count });
+  for (const [mitraId, list] of byMitra.entries()) {
+    result.set(mitraId, summarizeMitraRating(list));
   }
   return result;
 }
@@ -126,6 +130,9 @@ export async function dispatchNextSequentialOffer(tx, bookingId, actorId = null,
           select: {
             city: true,
             serviceArea: true,
+            areaLabel: true,
+            latitude: true,
+            longitude: true,
             gender: true,
             isAvailable: true,
             workDays: true,
@@ -173,8 +180,10 @@ export async function dispatchNextSequentialOffer(tx, bookingId, actorId = null,
     })
     .map((candidate) => {
       const ratingStats = ratingsMap.get(candidate.id);
+      const distanceKm = resolveCandidateDistanceKm(candidate.mitraProfile, booking);
       return {
         ...candidate,
+        distanceKm,
         ratingCount: ratingStats?.count || 0,
         ratingAverage: ratingStats?.average || 0,
         activeBookingCount: busyBookings.filter((item) => item.mitraId === candidate.id).length
@@ -286,4 +295,106 @@ export async function processPendingMatchingQueue(prisma, { now = new Date() } =
     }
   }
   return processed;
+}
+
+/**
+ * Menghitung jarak otomatis (km) dan estimasi ongkos transportasi dari lokasi Customer
+ * ke Mitra aktif terdekat yang memenuhi preferensi & jadwal (Proposal Subbab 4.2 & 10.4.b).
+ */
+export async function estimateBookingDistance(db, {
+  customerLat = null,
+  customerLng = null,
+  customerArea = null,
+  serviceCity = null,
+  scheduledAt = null,
+  genderPreference = "ANY"
+} = {}) {
+  const customerPoint = resolveLocationPoint({
+    latitude: customerLat,
+    longitude: customerLng,
+    areaLabel: customerArea,
+    city: serviceCity
+  });
+  const mitras = await db.user.findMany({
+    where: {
+      role: "MITRA",
+      status: "ACTIVE",
+      mitraProfile: { is: { verificationStatus: "APPROVED", businessType: "CLEANING", isAvailable: true } }
+    },
+    select: {
+      id: true,
+      createdAt: true,
+      mitraProfile: {
+        select: {
+          city: true,
+          serviceArea: true,
+          areaLabel: true,
+          latitude: true,
+          longitude: true,
+          gender: true,
+          isAvailable: true,
+          workDays: true,
+          workStartHour: true,
+          workEndHour: true
+        }
+      }
+    }
+  });
+
+  const bookingProbe = {
+    customerLat: customerPoint?.latitude ?? null,
+    customerLng: customerPoint?.longitude ?? null,
+    customerArea,
+    serviceCity,
+    genderPreference: genderPreference || "ANY"
+  };
+
+  const genderAndAreaMatched = mitras.filter(({ mitraProfile }) => mitraMatchesBooking(mitraProfile, bookingProbe));
+  const scheduled = scheduledAt ? new Date(scheduledAt) : null;
+  const scheduleValid = scheduled && !Number.isNaN(scheduled.getTime());
+  const scheduleMatched = scheduleValid
+    ? genderAndAreaMatched.filter(({ mitraProfile }) => mitraMatchesWorkSchedule(mitraProfile, scheduled))
+    : genderAndAreaMatched;
+
+  const ratingsMap = await computeMitraRatings(db, scheduleMatched.map((m) => m.id));
+  const scored = sortMatchingCandidates(
+    scheduleMatched
+      .filter(({ id }) => mitraRatingEligible(ratingsMap.get(id)))
+      .map((m) => ({
+        ...m,
+        distanceKm: resolveCandidateDistanceKm(m.mitraProfile, bookingProbe),
+        ratingCount: ratingsMap.get(m.id)?.count || 0,
+        ratingAverage: ratingsMap.get(m.id)?.average || 0,
+        activeBookingCount: 0
+      }))
+  );
+
+  const nearestWithDist = scored.find((item) => typeof item.distanceKm === "number");
+  if (nearestWithDist) {
+    const distanceKm = nearestWithDist.distanceKm;
+    return {
+      customerPoint,
+      distanceKm,
+      distanceFee: roundTransportationFee(distanceKm),
+      matchedCount: scored.length,
+      nearestMitraArea: nearestWithDist.mitraProfile?.areaLabel || nearestWithDist.mitraProfile?.city || null,
+      distanceSource: customerPoint?.source === "EXACT_COORDS" ? "AUTO_MITRA_GPS" : "AUTO_MITRA_AREA",
+      fallbackUsed: false
+    };
+  }
+
+  // Jika belum ada Mitra di slot/area dengan koordinat, ukur jarak ke titik pusat UMY sebagai estimasi radius awal.
+  const umyHub = UMY_AREA_PRESETS[0];
+  const hubKm = customerPoint
+    ? (haversineDistanceKm(customerPoint.latitude, customerPoint.longitude, umyHub.latitude, umyHub.longitude) ?? 0)
+    : 0;
+  return {
+    customerPoint,
+    distanceKm: hubKm,
+    distanceFee: roundTransportationFee(hubKm),
+    matchedCount: scored.length,
+    nearestMitraArea: scored.length ? null : umyHub.label,
+    distanceSource: customerPoint ? "UMY_RADIUS_ESTIMATE" : "DEFAULT_ZERO",
+    fallbackUsed: true
+  };
 }

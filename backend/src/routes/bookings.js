@@ -20,8 +20,10 @@ import { randomBytes } from "node:crypto";
 import { calculateAddonFee, calculateBaseTariff, roundTransportationFee } from "../utils/pricing.js";
 import { bookingInput, validateBookingSchedule } from "../utils/bookingValidation.js";
 import { mitraIsAvailable } from "../utils/bookingMatching.js";
-import { createMatchingOffers, dispatchNextSequentialOffer } from "../utils/bookingOffers.js";
-import { calculateMitraEarnings } from "../utils/wallet.js";
+import { createMatchingOffers, dispatchNextSequentialOffer, estimateBookingDistance } from "../utils/bookingOffers.js";
+import { calculateMitraEarnings, WALLET_HOLD_HOURS } from "../utils/wallet.js";
+import { computeMitraDistanceKm, resolveLocationPoint, UMY_AREA_PRESETS } from "../utils/geography.js";
+import { buildOrderItemCodes, nextFeatureCode } from "../utils/codes.js";
 import { requireUuidParams } from "../utils/params.js";
 import { applyBookingPrivacy, bookingPartySelect } from "../utils/bookingPrivacy.js";
 
@@ -46,7 +48,8 @@ const bookingInclude = {
   history: { orderBy: { createdAt: "asc" } },
   photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } },
   payment: true,
-  claims: { orderBy: { createdAt: "desc" } }
+  claims: { orderBy: { createdAt: "desc" } },
+  customerReview: true
 };
 
 function serializeBooking(rawBooking, viewer) {
@@ -54,6 +57,13 @@ function serializeBooking(rawBooking, viewer) {
   return {
     ...booking,
     totalPrice: toNumber(booking.totalPrice),
+    roomLength: booking.roomLength !== null && booking.roomLength !== undefined ? toNumber(booking.roomLength) : null,
+    roomWidth: booking.roomWidth !== null && booking.roomWidth !== undefined ? toNumber(booking.roomWidth) : null,
+    roomArea: booking.roomArea !== null && booking.roomArea !== undefined ? toNumber(booking.roomArea) : null,
+    estimatedDistanceKm: booking.estimatedDistanceKm !== null && booking.estimatedDistanceKm !== undefined ? toNumber(booking.estimatedDistanceKm) : null,
+    transportationDistance: booking.transportationDistance !== null && booking.transportationDistance !== undefined ? toNumber(booking.transportationDistance) : null,
+    distanceFee: toNumber(booking.distanceFee),
+    additionalPaymentDue: toNumber(booking.additionalPaymentDue),
     payment: booking.payment ? { ...booking.payment, url: `/api/v1/bookings/${booking.id}/payment-proof` } : null,
     photos: (booking.photos || []).map((photo) => ({
       ...photo,
@@ -106,6 +116,24 @@ async function reportMatchingFailure(bookingId, customerId, error) {
   }
 }
 
+router.post("/estimate-distance", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {
+  const input = z.object({
+    customerLat: z.number().min(-90).max(90).optional().nullable(),
+    customerLng: z.number().min(-180).max(180).optional().nullable(),
+    customerArea: z.string().trim().max(80).optional().nullable(),
+    serviceCity: z.string().trim().max(80).optional().nullable(),
+    scheduledAt: z.string().optional().nullable(),
+    genderPreference: z.enum(["ANY", "MALE", "FEMALE"]).optional().default("ANY")
+  }).parse(req.body || {});
+  const estimate = await estimateBookingDistance(prisma, input);
+  res.json({
+    ...estimate,
+    areas: UMY_AREA_PRESETS,
+    freeRadiusKm: 2,
+    excessRatePerKm: 2000
+  });
+}));
+
 router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
   const input = bookingInput.parse(req.body);
 
@@ -152,21 +180,54 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
       addonFee += fee;
       selectedAddons.push({ key: addon.key, name: addon.name, quantity: selected.quantity, unitPrice: toNumber(addon.unitPrice), fee });
     }
-    const distanceFee = roundTransportationFee(input.transportationDistance ?? 0);
+    const codedAddons = buildOrderItemCodes(selectedAddons);
+    const hasCustomDistance = input.transportationDistance !== undefined
+      && !(Number.isFinite(input.customerLat) && Number.isFinite(input.customerLng));
+    const resolvedPoint = resolveLocationPoint({
+      latitude: input.customerLat,
+      longitude: input.customerLng,
+      areaLabel: input.customerArea,
+      city: input.serviceCity
+    });
+    const autoDistance = !hasCustomDistance
+      ? await estimateBookingDistance(tx, {
+          customerLat: resolvedPoint?.latitude ?? input.customerLat,
+          customerLng: resolvedPoint?.longitude ?? input.customerLng,
+          customerArea: input.customerArea,
+          serviceCity: input.serviceCity,
+          scheduledAt: input.scheduledAt,
+          genderPreference: input.genderPreference
+        })
+      : null;
+
+    const effectiveDistanceKm = hasCustomDistance
+      ? input.transportationDistance
+      : (autoDistance?.distanceKm ?? 0);
+    const distanceSource = hasCustomDistance
+      ? "MANUAL"
+      : (autoDistance?.distanceSource || "AUTO_MITRA_AREA");
+    const distanceFee = roundTransportationFee(effectiveDistanceKm);
     const totalPrice = baseCleaningFee + addonFee + distanceFee;
     if (!Number.isFinite(totalPrice) || totalPrice > 9999999999.99) {
       const error = new Error("Total biaya pesanan melebihi batas yang dapat diproses.");
       error.status = 400;
       throw error;
     }
+    const protectionPolicy = await tx.protectionFundPolicy.findUnique({ where: { key: "default" } });
+    const protectionAllocation = protectionPolicy?.isEnabled ? toNumber(protectionPolicy.contributionPerOrder) : 0;
+    const bookingCode = await nextFeatureCode(tx, { prefix: "BK", model: "booking" });
     const priceBreakdown = {
+      bookingCode,
       baseCleaningFee,
       roomAreaFee: baseCleaningFee - toNumber(service.basePrice),
-      addons: selectedAddons,
+      addons: codedAddons,
       addonFee,
       transportationFee: distanceFee,
+      estimatedDistanceKm: effectiveDistanceKm,
+      distanceSource,
       discount: 0,
       protection: 0,
+      protectionAllocation,
       totalPrice,
       pricingParameters: {
         basePrice: toNumber(service.basePrice),
@@ -177,21 +238,27 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
     };
     const created = await tx.booking.create({
       data: {
+        code: bookingCode,
         customerId: req.user.id,
         mitraId: null,
         serviceId: service.id,
         status: "PENDING",
-        checklistProgress: (service.checklist || []).map((item) => ({ item, completed: false })),
+        checklistProgress: (service.checklist || []).map((item) => ({ item: String(item).trim(), completed: false })),
         totalPrice,
         priceBreakdown,
         roomLength: input.roomLength,
         roomWidth: input.roomWidth,
         roomArea,
-        selectedAddons,
+        selectedAddons: codedAddons,
         genderPreference: input.genderPreference,
         photoPermission: input.photoPermission,
-        transportationDistance: input.transportationDistance,
+        customerLat: resolvedPoint?.latitude ?? null,
+        customerLng: resolvedPoint?.longitude ?? null,
+        customerArea: input.customerArea || resolvedPoint?.areaLabel || null,
+        estimatedDistanceKm: effectiveDistanceKm,
+        transportationDistance: effectiveDistanceKm,
         distanceFee,
+        distanceSource,
         scheduledAt,
         serviceAddress: input.serviceAddress,
         serviceCity: input.serviceCity,
@@ -417,13 +484,33 @@ router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiv
         data: { status: "EXPIRED", respondedAt: new Date() }
       });
     }
+    const bookingMeta = await tx.booking.findUnique({
+      where: { id: currentBooking.id },
+      select: { customerLat: true, customerLng: true, customerArea: true, serviceCity: true, priceBreakdown: true }
+    });
+    const acceptedMitraProfile = await tx.mitraProfile.findUnique({
+      where: { userId: req.user.id },
+      select: { latitude: true, longitude: true, areaLabel: true, serviceArea: true, city: true }
+    });
+    const assignedPoint = resolveLocationPoint({
+      latitude: bookingMeta?.customerLat,
+      longitude: bookingMeta?.customerLng,
+      areaLabel: bookingMeta?.customerArea,
+      city: bookingMeta?.serviceCity
+    });
+    const actualDistInfo = computeMitraDistanceKm(assignedPoint, acceptedMitraProfile);
+    const nextBreakdown = bookingMeta?.priceBreakdown && typeof bookingMeta.priceBreakdown === "object"
+      ? { ...bookingMeta.priceBreakdown, ...(actualDistInfo ? { actualDistanceKm: actualDistInfo.distanceKm } : {}) }
+      : undefined;
+
     await tx.booking.update({
       where: { id: currentBooking.id },
       data: {
         status: acceptedStatus,
         mitraId: req.user.id,
         matchingNextOfferAt: null,
-        matchingStoppedReason: "ACCEPTED"
+        matchingStoppedReason: "ACCEPTED",
+        ...(nextBreakdown ? { priceBreakdown: nextBreakdown } : {})
       }
     });
     await tx.bookingStatusHistory.create({
@@ -526,6 +613,7 @@ router.patch("/:id/mitra-status", authenticate, authorize("MITRA"), requireActiv
       where: { id: booking.id },
       data: {
         status: input.status,
+        ...(input.status === "IN_PROGRESS" ? { arrivedAt: new Date() } : {}),
         ...(input.status === "AWAITING_CONFIRMATION" && input.inspectionNote ? { inspectionNote: input.inspectionNote } : {})
       }
     });
@@ -563,19 +651,21 @@ router.patch("/:id/checklist", authenticate, authorize("MITRA"), requireActiveAc
     if (booking.status !== "IN_PROGRESS") {
       throw Object.assign(new Error("Checklist hanya dapat diperbarui saat pekerjaan berlangsung."), { status: 409 });
     }
-    const baseItems = Array.isArray(booking.checklistProgress) && booking.checklistProgress.length
-      ? booking.checklistProgress.map((entry) => entry.item)
-      : (booking.service?.checklist || []);
+    const normalizeChecklistLabel = (value) => String(value || "").trim().replace(/\s+/g, " ");
+    const baseItems = (Array.isArray(booking.checklistProgress) && booking.checklistProgress.length
+      ? booking.checklistProgress.map((entry) => normalizeChecklistLabel(entry.item))
+      : (booking.service?.checklist || []).map((item) => normalizeChecklistLabel(item))).filter(Boolean);
     const allowedSet = new Set(baseItems);
-    const completionByItem = new Map(input.items.map((entry) => [entry.item, entry.completed]));
+    const completionByItem = new Map(input.items.map((entry) => [normalizeChecklistLabel(entry.item), entry.completed]));
     for (const entry of input.items) {
-      if (!allowedSet.has(entry.item)) {
+      const normalized = normalizeChecklistLabel(entry.item);
+      if (!allowedSet.has(normalized)) {
         throw Object.assign(new Error(`Item checklist "${entry.item}" tidak sesuai layanan.`), { status: 400 });
       }
     }
     const nowIso = new Date().toISOString();
     const existingMap = new Map(
-      (Array.isArray(booking.checklistProgress) ? booking.checklistProgress : []).map((entry) => [entry.item, entry])
+      (Array.isArray(booking.checklistProgress) ? booking.checklistProgress : []).map((entry) => [normalizeChecklistLabel(entry.item), entry])
     );
     const nextProgress = baseItems.map((item) => {
       const completed = completionByItem.has(item) ? completionByItem.get(item) : Boolean(existingMap.get(item)?.completed);
@@ -590,6 +680,112 @@ router.patch("/:id/checklist", authenticate, authorize("MITRA"), requireActiveAc
   });
   await writeAudit({ actorId: req.user.id, action: "BOOKING_CHECKLIST_UPDATED", entityType: "Booking", entityId: req.params.id });
   res.json({ booking: serializeBooking(updated, req.user), message: "Checklist pekerjaan diperbarui." });
+}));
+
+router.patch("/:id/onsite-check", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const input = z.object({
+    roomLength: z.coerce.number().min(1).max(100),
+    roomWidth: z.coerce.number().min(1).max(100),
+    addons: z.array(z.object({
+      key: z.string().trim().min(2).max(80),
+      quantity: z.coerce.number().int().min(1).max(100)
+    })).max(30).optional(),
+    note: z.string().trim().max(500).optional()
+  }).strict().parse(req.body || {});
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${req.params.id}::uuid FOR UPDATE`;
+    const booking = await tx.booking.findFirst({
+      where: { id: req.params.id, mitraId: req.user.id },
+      include: { service: true }
+    });
+    if (!booking) throw Object.assign(new Error("Pesanan tidak ditemukan."), { status: 404 });
+    if (!["ACCEPTED", "IN_PROGRESS"].includes(booking.status)) {
+      throw Object.assign(new Error("Pengecekan di lokasi hanya tersedia sebelum pekerjaan selesai."), { status: 409 });
+    }
+
+    const oldArea = toNumber(booking.roomArea);
+    const newArea = Math.round(input.roomLength * input.roomWidth * 100) / 100;
+    const areaDiff = Math.abs(newArea - oldArea);
+    const oldBreakdown = booking.priceBreakdown && typeof booking.priceBreakdown === "object" ? booking.priceBreakdown : {};
+    const existingAddons = Array.isArray(booking.selectedAddons) ? booking.selectedAddons : [];
+    const requestedAddons = input.addons !== undefined
+      ? input.addons
+      : existingAddons.map((a) => ({ key: a.key, quantity: a.quantity }));
+
+    const addonRows = await tx.serviceAddon.findMany({
+      where: { key: { in: requestedAddons.map((a) => a.key) } }
+    });
+    let nextAddonFee = 0;
+    const nextSelectedAddons = [];
+    for (const sel of requestedAddons) {
+      const addon = addonRows.find((r) => r.key === sel.key);
+      if (!addon) throw Object.assign(new Error(`Add-on ${sel.key} tidak ditemukan.`), { status: 400 });
+      const fee = calculateAddonFee(addon, sel.quantity);
+      nextAddonFee += fee;
+      nextSelectedAddons.push({ key: addon.key, name: addon.name, quantity: sel.quantity, unitPrice: toNumber(addon.unitPrice), fee });
+    }
+    const codedAddons = buildOrderItemCodes(nextSelectedAddons, booking.createdAt);
+
+    const newBaseFee = calculateBaseTariff(
+      newArea,
+      toNumber(booking.service.basePrice),
+      toNumber(booking.service.areaRate),
+      toNumber(booking.service.roundingIncrement)
+    );
+    const distanceFee = toNumber(booking.distanceFee);
+    const previousTotal = toNumber(oldBreakdown.originalTotalPrice ?? booking.totalPrice);
+    const effectiveBaseFee = areaDiff > 1 ? newBaseFee : toNumber(oldBreakdown.baseCleaningFee ?? newBaseFee);
+    const recomputedTotal = effectiveBaseFee + nextAddonFee + distanceFee;
+    const changed = areaDiff > 1 || nextAddonFee !== toNumber(oldBreakdown.addonFee);
+    const additionalDue = Math.max(0, recomputedTotal - previousTotal);
+
+    const nextBreakdown = {
+      ...oldBreakdown,
+      originalTotalPrice: previousTotal,
+      baseCleaningFee: effectiveBaseFee,
+      roomAreaFee: effectiveBaseFee - toNumber(booking.service.basePrice),
+      addons: codedAddons,
+      addonFee: nextAddonFee,
+      transportationFee: distanceFee,
+      totalPrice: recomputedTotal,
+      onSiteAdjustment: changed ? {
+        previousArea: oldArea,
+        checkedArea: newArea,
+        additionalPaymentDue: additionalDue,
+        checkedAt: new Date().toISOString()
+      } : null
+    };
+
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        roomLength: input.roomLength,
+        roomWidth: input.roomWidth,
+        roomArea: newArea,
+        selectedAddons: codedAddons,
+        totalPrice: recomputedTotal,
+        priceBreakdown: nextBreakdown,
+        onSiteVerified: true,
+        onSiteAdjusted: changed,
+        additionalPaymentDue: additionalDue,
+        onSiteAdjustmentNote: input.note || (changed ? `Ukuran dicek di lokasi: ${newArea} m² (selisih Rp${additionalDue.toLocaleString("id-ID")}).` : "Ukuran dan add-on sesuai pesanan.")
+      }
+    });
+
+    if (additionalDue > 0) {
+      await tx.notification.create({
+        data: {
+          userId: booking.customerId,
+          title: "Penyesuaian ukuran/add-on di lokasi",
+          message: `Mitra memverifikasi kamar seluas ${newArea} m². Terdapat selisih biaya Rp${additionalDue.toLocaleString("id-ID")} sebelum pengerjaan dimulai.`
+        }
+      });
+    }
+    return tx.booking.findUnique({ where: { id: booking.id }, include: bookingInclude });
+  });
+  await writeAudit({ actorId: req.user.id, action: "BOOKING_ONSITE_VERIFIED", entityType: "Booking", entityId: req.params.id });
+  res.json({ booking: serializeBooking(updated, req.user), message: "Verifikasi ukuran & add-on di lokasi berhasil disimpan." });
 }));
 
 function bookingPhotoUploadMiddleware(photoType) {
@@ -878,11 +1074,14 @@ router.post("/:id/claim", authenticate, authorize("CUSTOMER"), requireActiveAcco
     if (booking.status !== "COMPLETED") throw claimError(409, "Klaim hanya dapat diajukan untuk pesanan selesai.");
     const openClaim = await tx.claim.findFirst({ where: { bookingId: booking.id, type: input.type, status: "OPEN" }, select: { code: true } });
     if (openClaim) throw claimError(409, `Klaim jenis ini masih diproses dengan kode ${openClaim.code}.`);
-    const hours = (Date.now() - booking.updatedAt.getTime()) / 3600000;
+    const completedAt = booking.inspectionAt || booking.updatedAt;
+    const hours = (Date.now() - completedAt.getTime()) / 3600000;
     if (input.type === "KEBERSIHAN" ? hours > 1 : hours > 24) {
-      throw claimError(409, "Batas waktu pengajuan klaim pesanan telah berakhir.");
+      throw claimError(409, input.type === "KEBERSIHAN"
+        ? "Batas waktu pengajuan klaim kebersihan maksimal 1 jam setelah selesai."
+        : "Batas waktu pengajuan klaim kerusakan/kehilangan maksimal 1×24 jam setelah selesai.");
     }
-    const code = `GR-${randomBytes(4).toString("hex").toUpperCase()}`;
+    const code = await nextFeatureCode(tx, { prefix: "GR", model: "claim" });
     const created = await tx.claim.create({
       data: { code, bookingId: booking.id, customerId: req.user.id, type: input.type, description: input.description }
     });
@@ -940,18 +1139,41 @@ router.patch("/:id/confirm", authenticate, authorize("CUSTOMER"), requireActiveA
       if (usedFallback) console.warn(`Rincian harga pesanan ${booking.id} kosong; pendapatan Mitra dihitung 70% dari total harga.`);
       const existingLedger = await tx.mitraWalletLedger.findUnique({ where: { bookingId: booking.id } });
       if (!existingLedger) {
+        const settledAt = new Date(Date.now() + WALLET_HOLD_HOURS * 3600 * 1000);
         await tx.mitraWalletLedger.create({
           data: {
-          walletId: wallet.id,
-          bookingId: booking.id,
-          type: "EARNING",
-          amount: earnings,
-          description: usedFallback ? "Pendapatan 70% dari total harga (rincian harga tidak tersedia)." : "Pendapatan 70% jasa/add-on dan 100% ongkos perjalanan."
+            walletId: wallet.id,
+            bookingId: booking.id,
+            type: "EARNING",
+            amount: earnings,
+            availableAt: settledAt,
+            description: usedFallback
+              ? "Pendapatan 70% dari total harga (rincian harga tidak tersedia)."
+              : "Pendapatan 70% jasa/add-on dan 100% ongkos perjalanan (tertahan 1×24 jam)."
           }
         });
         await tx.mitraWallet.update({
           where: { id: wallet.id },
           data: { balance: { increment: earnings } }
+        });
+      }
+    }
+    const pfPolicy = await tx.protectionFundPolicy.findUnique({ where: { key: "default" } });
+    const contribution = pfPolicy?.isEnabled ? toNumber(pfPolicy.contributionPerOrder) : 0;
+    if (contribution > 0) {
+      const existingContribution = await tx.protectionFundLedger.findFirst({
+        where: { bookingId: booking.id, type: "CONTRIBUTION" },
+        select: { id: true }
+      });
+      if (!existingContribution) {
+        await tx.protectionFundLedger.create({
+          data: {
+            bookingId: booking.id,
+            actorId: req.user.id,
+            type: "CONTRIBUTION",
+            amount: contribution,
+            description: `Alokasi Dana Proteksi Rp${contribution.toLocaleString("id-ID")} per pesanan selesai (dari komisi perusahaan).`
+          }
         });
       }
     }
@@ -1022,6 +1244,9 @@ router.post("/:id/review", authenticate, authorize("CUSTOMER"), requireActiveAcc
       tags: tagsSchema,
       comment: z.string().trim().max(1000, "Komentar maksimal 1000 karakter.").optional().default("")
     }).superRefine((data, context) => {
+      if (data.rating < 3 && data.comment.trim().length < 5) {
+        context.addIssue({ code: "custom", path: ["comment"], message: "Penilaian di bawah 3 bintang wajib disertai alasan minimal 5 karakter." });
+      }
       for (const tag of data.tags) {
         if (!reviewTagsByRating[data.rating].includes(tag)) {
           context.addIssue({ code: "custom", path: ["tags"], message: "Tag ulasan tidak sesuai dengan rating yang dipilih." });
@@ -1083,6 +1308,47 @@ router.post("/:id/review", authenticate, authorize("CUSTOMER"), requireActiveAcc
   } finally {
     if (!persisted) await removeUploadedFiles(files);
   }
+}));
+
+router.post("/:id/customer-review", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const input = z.object({
+    rating: z.coerce.number().int().min(1).max(5),
+    comment: z.string().trim().max(1000, "Catatan maksimal 1000 karakter.").optional().default("")
+  }).superRefine((data, context) => {
+    if (data.rating < 3 && data.comment.trim().length < 5) {
+      context.addIssue({ code: "custom", path: ["comment"], message: "Penilaian di bawah 3 bintang wajib disertai alasan minimal 5 karakter." });
+    }
+  }).parse(req.body || {});
+
+  const booking = await prisma.booking.findFirst({
+    where: { id: req.params.id, mitraId: req.user.id },
+    include: { customerReview: { select: { id: true } } }
+  });
+  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+  if (booking.status !== "COMPLETED") return res.status(409).json({ message: "Penilaian pelanggan hanya dapat diberikan untuk pesanan selesai." });
+  if (booking.customerReview) return res.status(409).json({ message: "Anda sudah memberi penilaian untuk pelanggan pada pesanan ini." });
+
+  const customerReview = await prisma.$transaction(async (tx) => {
+    const created = await tx.customerReview.create({
+      data: {
+        bookingId: booking.id,
+        mitraId: req.user.id,
+        customerId: booking.customerId,
+        rating: input.rating,
+        comment: input.comment || null
+      }
+    });
+    await tx.notification.create({
+      data: {
+        userId: booking.customerId,
+        title: "Penilaian dari Mitra",
+        message: `Mitra memberikan penilaian ${input.rating} bintang untuk kerja sama Anda pada pesanan ${booking.code || booking.id.slice(0, 8).toUpperCase()}.`
+      }
+    });
+    return created;
+  });
+  await writeAudit({ actorId: req.user.id, action: "CUSTOMER_REVIEW_CREATED", entityType: "CustomerReview", entityId: customerReview.id });
+  res.status(201).json({ customerReview, message: "Penilaian terhadap pelanggan berhasil dikirim." });
 }));
 
 export default router;

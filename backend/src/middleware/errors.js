@@ -9,8 +9,8 @@ export function errorHandler(error, req, res, next) {
   if (error?.code === "P2002") {
     return res.status(409).json({ message: "Data tersebut sudah digunakan." });
   }
-  if (error?.code === "P2025") {
-    return res.status(404).json({ message: "Data tidak ditemukan." });
+  if (error?.code === "P2025" || error?.code === "ENOENT") {
+    return res.status(404).json({ message: "Data atau file tidak ditemukan." });
   }
   // Jaring pengaman: nilai yang tidak sesuai tipe kolom (mis. UUID tidak valid) adalah kesalahan input.
   if (error?.code === "P2023") {

@@ -51,7 +51,18 @@ async function main() {
   await prisma.mitraProfile.upsert({
     where: { userId: mitra.id },
     update: createOnly,
-    create: { userId: mitra.id, businessName: "Budi Jasa Kebersihan", description: "Tenaga kebersihan on-demand untuk rumah dan kantor.", phone: "081234567890", city: "Yogyakarta", serviceArea: "Yogyakarta dan sekitarnya", verificationStatus: "APPROVED" }
+    create: {
+      userId: mitra.id,
+      businessName: "Budi Jasa Kebersihan",
+      description: "Tenaga kebersihan on-demand untuk rumah dan kantor.",
+      phone: "081234567890",
+      city: "Yogyakarta",
+      serviceArea: "Yogyakarta, Bantul, Sleman",
+      areaLabel: "Tamantirto Selatan / Brajan",
+      latitude: -7.8172,
+      longitude: 110.3248,
+      verificationStatus: "APPROVED"
+    }
   });
 
   const customer = await ensureUser({
@@ -64,7 +75,15 @@ async function main() {
   await prisma.customerProfile.upsert({
     where: { userId: customer.id },
     update: createOnly,
-    create: { userId: customer.id, phone: "081298765432", address: "Sleman, Yogyakarta", city: "Yogyakarta" }
+    create: {
+      userId: customer.id,
+      phone: "081298765432",
+      address: "Jl. Geblagan, Tamantirto, Kasihan",
+      city: "Yogyakarta",
+      areaLabel: "Kampus Terpadu UMY / Geblagan",
+      latitude: -7.8099,
+      longitude: 110.3216
+    }
   });
 
   const pendingMitra = await ensureUser({
@@ -114,10 +133,11 @@ async function main() {
     update: createOnly,
     create: {
       key: "default",
-      isEnabled: false,
+      isEnabled: true,
       contributionRate: "0",
-      maxCompensation: "0",
-      notes: "Kebijakan kontribusi & kompensasi Dana Proteksi menunggu keputusan pemilik produk."
+      contributionPerOrder: "1000",
+      maxCompensation: "500000",
+      notes: "Proteksi Dasar gratis per pesanan (Proposal Week 14): iuran Rp1.000/pesanan dari porsi perusahaan, batas ganti rugi Rp500.000/kejadian."
     }
   });
 

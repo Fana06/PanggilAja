@@ -95,7 +95,9 @@ export async function validateFileSignature(file) {
 
 export function storagePath(storageKey) {
   if (typeof storageKey !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(pdf|jpg|jpeg|png|webp)$/i.test(storageKey)) {
-    throw new Error("Storage key file tidak valid.");
+    const error = new Error("Storage key file tidak valid.");
+    error.status = 404;
+    throw error;
   }
   return resolve(uploadDirectory, storageKey);
 }
