@@ -286,7 +286,7 @@ export default function DashboardLayout() {
           </div>
         </header>
         <div className="page-content"><ErrorBoundary><Outlet /></ErrorBoundary></div>
-        <footer className="app-footer"><span>© 2026 PanggilAja Prototype</span><span>Layanan kebersihan on-demand untuk rumah dan kantor</span></footer>
+        <footer className="app-footer"><span>© 2026 PanggilAja</span><span>PanggilAja — Layanan Kebersihan Kamar Kos</span></footer>
       </main>
       {user.role === "CUSTOMER" && <nav className="role-bottom-nav customer-bottom-nav" aria-label="Navigasi customer">
         <NavLink to="/customer" end aria-label="Beranda" className={({ isActive }) => isActive ? "active" : ""}><Icon name="home" size={19} /><span>Beranda</span></NavLink>
