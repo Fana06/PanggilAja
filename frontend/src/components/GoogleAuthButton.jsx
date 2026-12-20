@@ -39,7 +39,7 @@ function loadGoogleIdentityScript() {
 
 function GoogleIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }}>
       <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.26-.96 2.33-2.04 3.04l3.3 2.56c1.93-1.78 3.04-4.4 3.04-7.5 0-.72-.06-1.41-.19-2.08H12z" />
       <path fill="#34A853" d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.97-3.45.97-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64A10 10 0 0 0 12 22z" />
       <path fill="#4A90E2" d="M6.3 13.74A5.99 5.99 0 0 1 5.98 12c0-.6.11-1.19.32-1.74V7.62H2.89A10 10 0 0 0 2 12c0 1.61.39 3.13 1.08 4.38l3.22-2.64z" />
@@ -127,7 +127,7 @@ export default function GoogleAuthButton({
       <div className="google-auth-placeholder" aria-live="polite">
         <button type="button" className="button button-secondary button-full button-pill google-fallback-btn" disabled>
           <GoogleIcon />
-          <span>{mode === "signup" ? "Isi Email dengan Google (Menunggu GOOGLE_CLIENT_ID)" : "Masuk dengan Google (Menunggu GOOGLE_CLIENT_ID)"}</span>
+          <span>{mode === "signup" ? "Gunakan Email Google (Perlu Client ID)" : "Masuk dengan Google (Perlu Client ID)"}</span>
         </button>
         <small className="field-hint">
           Opsi Google Sign-In aktif otomatis setelah administrator menambahkan <code>GOOGLE_CLIENT_ID</code> pada konfigurasi server.
