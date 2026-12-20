@@ -4,12 +4,12 @@ import { authenticate, requireActiveAccount } from "../middleware/auth.js";
 import { asyncHandler, toNumber } from "../utils/http.js";
 import { writeAudit } from "../utils/audit.js";
 import { z } from "zod";
-import { jakartaDayStart, MAX_WITHDRAWAL_AMOUNT, MIN_WITHDRAWAL_AMOUNT } from "../utils/wallet.js";
+import { calculatePlatformCommission, jakartaDayStart, MAX_WITHDRAWAL_AMOUNT, MIN_WITHDRAWAL_AMOUNT } from "../utils/wallet.js";
 
 const router = Router();
 router.get("/summary", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {
   if (req.user.role === "ADMIN") {
-    const [totalUsers, totalMitras, pendingMitras, totalBookings, activeBookings, completedBookings, pendingPayments, activeClaims, pendingWithdrawals, revenue] = await Promise.all([
+    const [totalUsers, totalMitras, pendingMitras, totalBookings, activeBookings, completedBookings, pendingPayments, activeClaims, pendingWithdrawals, revenue, completedBookingRows, protectionSum] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { role: "MITRA" } }),
       prisma.mitraProfile.count({ where: { verificationStatus: "PENDING" } }),
@@ -17,11 +17,14 @@ router.get("/summary", authenticate, requireActiveAccount, asyncHandler(async (r
       prisma.booking.count({ where: { status: { in: ["PENDING", "ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION"] } } }),
       prisma.booking.count({ where: { status: "COMPLETED" } }),
       prisma.paymentProof.count({ where: { status: "PENDING" } }),
-      prisma.claim.count({ where: { status: "OPEN" } }),
+      prisma.claim.count({ where: { status: { in: ["OPEN", "APPEAL"] } } }),
       prisma.mitraWithdrawal.count({ where: { status: "PENDING" } }),
-      prisma.booking.aggregate({ where: { status: "COMPLETED" }, _sum: { totalPrice: true } })
+      prisma.booking.aggregate({ where: { status: "COMPLETED" }, _sum: { totalPrice: true } }),
+      prisma.booking.findMany({ where: { status: "COMPLETED" }, select: { totalPrice: true, priceBreakdown: true } }),
+      prisma.protectionFundLedger.aggregate({ _sum: { amount: true } })
     ]);
-    return res.json({ summary: { totalUsers, totalMitras, pendingMitras, totalBookings, activeBookings, completedBookings, pendingPayments, activeClaims, pendingWithdrawals, grossCompletedValue: toNumber(revenue._sum.totalPrice) || 0 } });
+    const platformCommission = completedBookingRows.reduce((sum, item) => sum + calculatePlatformCommission(item), 0);
+    return res.json({ summary: { totalUsers, totalMitras, pendingMitras, totalBookings, activeBookings, completedBookings, pendingPayments, activeClaims, pendingWithdrawals, grossCompletedValue: toNumber(revenue._sum.totalPrice) || 0, platformCommission: Math.round(platformCommission * 100) / 100, protectionFundBalance: toNumber(protectionSum._sum.amount) || 0 } });
   }
 
   if (req.user.role === "MITRA") {

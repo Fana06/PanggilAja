@@ -11,7 +11,8 @@ const serviceFields = z.object({
   areaRate: decimalNumber.optional(),
   roundingIncrement: decimalNumber.min(1).optional(),
   estimatedMinutes: z.coerce.number().int().min(15).max(1440).optional(),
-  isActive: z.boolean().optional()
+  isActive: z.boolean().optional(),
+  categoryId: z.uuid({ message: "ID kategori tidak valid." }).optional()
 });
 
 function validateCleaningTitle(input, context) {

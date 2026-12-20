@@ -44,6 +44,10 @@ export default function AdminOverview() {
         <div className="admin-note"><span><Icon name="shield" size={16} /></span><p>Pastikan mitra telah diverifikasi sebelum menawarkan layanan ke customer.</p></div>
       </section>
     </div>
-    <div className="subtle-summary"><span>Nilai total pesanan yang selesai (gross):</span><strong>{formatCurrency(stats?.grossCompletedValue)}</strong><small>Prototype belum menghitung pembayaran atau komisi platform.</small></div>
+    <div className="subtle-summary">
+      <span>Nilai total pesanan selesai (gross): <strong>{formatCurrency(stats?.grossCompletedValue)}</strong></span>
+      <span>Komisi platform (30% jasa & add-on): <strong>{formatCurrency(stats?.platformCommission)}</strong></span>
+      <span>Saldo Dana Proteksi: <strong>{formatCurrency(stats?.protectionFundBalance)}</strong></span>
+    </div>
   </>;
 }
