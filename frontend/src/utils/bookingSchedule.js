@@ -1,7 +1,17 @@
-// Aturan jadwal pemesanan customer. Harus sama dengan backend/src/utils/bookingValidation.js.
+// Aturan jadwal pemesanan customer. HARUS sama dengan backend/src/utils/bookingValidation.js;
+// kesamaannya diperiksa oleh backend/test/bookingScheduleParity.test.js.
+//
+// Semua tanggal dan jam dihitung dalam WIB (Asia/Jakarta, UTC+7, tanpa daylight saving),
+// bukan zona waktu perangkat, agar jadwal yang dipilih customer di WITA/WIT atau di luar
+// negeri tetap sama dengan yang divalidasi server.
 export const BOOKING_MIN_LEAD_MINUTES = 60;
 export const BOOKING_MAX_DAYS_AHEAD = 30;
+export const BOOKING_TIMEZONE = "Asia/Jakarta";
+export const BOOKING_TIMEZONE_LABEL = "WIB";
 export const QUICK_DATE_COUNT = 14;
+
+const WIB_OFFSET_MS = 7 * 60 * 60000;
+const DAY_MS = 24 * 60 * 60000;
 
 export const TIME_SLOT_GROUPS = [
   { label: "Pagi", slots: ["07:00", "08:00", "09:00", "10:00"] },
@@ -11,29 +21,33 @@ export const TIME_SLOT_GROUPS = [
 
 const pad = (value) => String(value).padStart(2, "0");
 
+/** Kunci tanggal "YYYY-MM-DD" menurut kalender WIB. */
 export function toDateKey(date) {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const wib = new Date(date.getTime() + WIB_OFFSET_MS);
+  return `${wib.getUTCFullYear()}-${pad(wib.getUTCMonth() + 1)}-${pad(wib.getUTCDate())}`;
 }
 
+/** Pukul 00:00 WIB pada hari kalender WIB yang sama. */
 export function startOfDay(date) {
-  const result = new Date(date);
-  result.setHours(0, 0, 0, 0);
-  return result;
+  const wib = new Date(date.getTime() + WIB_OFFSET_MS);
+  return new Date(Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate()) - WIB_OFFSET_MS);
 }
 
+/** WIB tidak memakai daylight saving, sehingga satu hari selalu 24 jam. */
 export function addDays(date, days) {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
+  return new Date(date.getTime() + days * DAY_MS);
 }
 
-/** Mengubah "YYYY-MM-DD" + "HH:MM" menjadi Date berdasarkan zona waktu perangkat. */
+/** Tanggal (1-31) menurut kalender WIB. */
+export function dayOfMonth(date) {
+  return new Date(date.getTime() + WIB_OFFSET_MS).getUTCDate();
+}
+
+/** Mengubah "YYYY-MM-DD" + "HH:MM" (WIB) menjadi Date. */
 export function combineSchedule(dateKey, time) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey || "") || !/^\d{2}:\d{2}$/.test(time || "")) return null;
-  const [year, month, day] = dateKey.split("-").map(Number);
-  const [hour, minute] = time.split(":").map(Number);
-  const date = new Date(year, month - 1, day, hour, minute, 0, 0);
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  const date = new Date(`${dateKey}T${time}:00+07:00`);
+  if (Number.isNaN(date.getTime()) || toDateKey(date) !== dateKey) return null;
   return date;
 }
 
@@ -46,10 +60,11 @@ export function latestBookingDate(now = new Date()) {
 }
 
 export function isSlotAvailable(dateKey, time, now = new Date()) {
+  if (!TIME_SLOT_GROUPS.some((group) => group.slots.includes(time))) return false;
   const date = combineSchedule(dateKey, time);
   if (!date) return false;
   return date.getTime() >= earliestBookingTime(now).getTime()
-    && date.getTime() <= now.getTime() + BOOKING_MAX_DAYS_AHEAD * 24 * 60 * 60000;
+    && date.getTime() <= now.getTime() + BOOKING_MAX_DAYS_AHEAD * DAY_MS;
 }
 
 export function dayHasAvailableSlot(dateKey, now = new Date()) {
@@ -73,9 +88,9 @@ export function scheduleError(dateKey, time, now = new Date()) {
 export function formatScheduleLabel(dateKey, time) {
   const date = combineSchedule(dateKey, time || "00:00");
   if (!date) return "";
-  const day = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(date);
+  const day = new Intl.DateTimeFormat("id-ID", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: BOOKING_TIMEZONE
+  }).format(date);
   if (!time) return day;
-  const zone = new Intl.DateTimeFormat("id-ID", { timeZoneName: "short" })
-    .formatToParts(date).find((part) => part.type === "timeZoneName")?.value || "";
-  return `${day}, pukul ${time.replace(":", ".")}${zone ? ` ${zone}` : ""}`;
+  return `${day}, pukul ${time.replace(":", ".")} ${BOOKING_TIMEZONE_LABEL}`;
 }

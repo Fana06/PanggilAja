@@ -12,7 +12,9 @@ services:
     volumes:
       - panggilaja_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-panggilaja} -d ${POSTGRES_DB:-panggilaja_db}"]
+      # $$ = dibaca dari environment di dalam container, sehingga selalu sama dengan
+      # POSTGRES_USER/POSTGRES_DB yang dipakai untuk inisialisasi di atas.
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 15

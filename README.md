@@ -96,6 +96,7 @@ Ada juga akun calon mitra berstatus **PENDING** untuk mencoba proses verifikasi:
 ```bash
 npm run dev              # Jalankan frontend + backend
 npm run build            # Build frontend untuk production
+npm test                 # Jalankan semua test (saat ini unit test backend, tanpa database)
 npm run db:generate      # Generate Prisma Client
 npm run db:push          # Sinkronkan schema ke database (praktis untuk prototype)
 npm run db:migrate       # Buat migration Prisma untuk pengembangan tim
@@ -103,6 +104,8 @@ npm run db:seed          # Isi data demo yang belum ada (tidak menimpa data lama
 npm run db:setup         # Generate + apply initial migration + seed
 npm run db:deploy        # Apply committed migrations
 ```
+
+> Jadwal pemesanan selalu dihitung dalam **WIB (Asia/Jakarta)**, apa pun zona waktu perangkat customer: jam kedatangan tepat setiap jam 07.00–18.00 WIB, paling cepat 60 menit dari sekarang, paling lambat 30 hari ke depan. Aturan ini ada di `frontend/src/utils/bookingSchedule.js` dan `backend/src/utils/bookingValidation.js`; test `backend/test/bookingScheduleParity.test.js` gagal bila keduanya tidak lagi sama.
 
 > `db:setup` menerapkan seluruh migration yang tersedia lalu mengisi data demo; gunakan hanya pada lingkungan lokal yang memang akan diberi seed. Migration `20261212143000_cleaning_only_business_scope` mengarahkan semua service ke kategori inti `Kebersihan`, menonaktifkan layanan aktif yang judulnya tidak menunjukkan pekerjaan kebersihan, dan menghapus kategori lama setelah relasi service dipindahkan. Record Service dan Booking tidak dihapus. Pada production, backup database, tinjau migration, lalu jalankan `npm run db:deploy` melalui prosedur rilis; jangan menjalankan seed production.
 

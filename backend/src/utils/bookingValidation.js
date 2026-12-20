@@ -1,8 +1,14 @@
 import { z } from "zod";
 
-// Aturan jadwal pemesanan customer. Nilai yang sama dipakai frontend (BookingDialog).
+// Aturan jadwal pemesanan customer. HARUS sama dengan frontend/src/utils/bookingSchedule.js;
+// kesamaannya diperiksa oleh test/bookingScheduleParity.test.js.
+// Semua jadwal dihitung dalam WIB (Asia/Jakarta, UTC+7, tanpa daylight saving).
 export const BOOKING_MIN_LEAD_MINUTES = 60;
 export const BOOKING_MAX_DAYS_AHEAD = 30;
+export const BOOKING_TIMEZONE_OFFSET_MINUTES = 7 * 60;
+// Jam kedatangan Mitra: tepat setiap jam, 07:00 sampai 18:00 WIB.
+export const BOOKING_FIRST_SLOT_HOUR = 7;
+export const BOOKING_LAST_SLOT_HOUR = 18;
 // Toleransi kecil untuk perbedaan jam perangkat customer dan server.
 const CLOCK_TOLERANCE_MINUTES = 5;
 
@@ -37,6 +43,7 @@ export const bookingInput = z.object({
  * - Tidak boleh di masa lalu (termasuk hari kemarin).
  * - Paling cepat BOOKING_MIN_LEAD_MINUTES dari sekarang.
  * - Paling lambat BOOKING_MAX_DAYS_AHEAD hari ke depan.
+ * - Jam kedatangan tepat setiap jam, 07:00-18:00 WIB.
  */
 export function validateBookingSchedule(scheduledAt, now = new Date()) {
   if (!(scheduledAt instanceof Date) || Number.isNaN(scheduledAt.getTime())) {
@@ -45,6 +52,12 @@ export function validateBookingSchedule(scheduledAt, now = new Date()) {
   const diffMinutes = (scheduledAt.getTime() - now.getTime()) / 60000;
   if (diffMinutes <= 0) {
     return "Jadwal pemesanan sudah lewat. Pilih tanggal dan jam di masa mendatang.";
+  }
+  const wib = new Date(scheduledAt.getTime() + BOOKING_TIMEZONE_OFFSET_MINUTES * 60000);
+  const wibHour = wib.getUTCHours();
+  if (wib.getUTCMinutes() !== 0 || wib.getUTCSeconds() !== 0 || wib.getUTCMilliseconds() !== 0
+    || wibHour < BOOKING_FIRST_SLOT_HOUR || wibHour > BOOKING_LAST_SLOT_HOUR) {
+    return `Pilih jam kedatangan tepat setiap jam antara ${String(BOOKING_FIRST_SLOT_HOUR).padStart(2, "0")}.00 dan ${BOOKING_LAST_SLOT_HOUR}.00 WIB.`;
   }
   if (diffMinutes < BOOKING_MIN_LEAD_MINUTES - CLOCK_TOLERANCE_MINUTES) {
     return `Jadwal paling cepat ${BOOKING_MIN_LEAD_MINUTES} menit dari sekarang agar Mitra sempat bersiap.`;
