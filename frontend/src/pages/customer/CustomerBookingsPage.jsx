@@ -270,7 +270,8 @@ export default function CustomerBookingsPage() {
             <div><dt>Jadwal</dt><dd>{formatDate(booking.scheduledAt, true)}</dd></div>
             <div><dt>Total</dt><dd className="customer-booking-price">{formatCurrency(booking.totalPrice)}</dd></div>
             <div className="wide"><dt>Lokasi</dt><dd>{booking.serviceAddress}<span>{booking.serviceCity}</span></dd></div>
-            <div className="wide"><dt>Mitra</dt><dd>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name || "Menunggu Mitra menerima"}<span>{booking.mitra?.email || "Penawaran dikirim kepada Mitra yang cocok."}</span></dd></div>
+            <div className="wide"><dt>Mitra</dt><dd>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name || "Menunggu Mitra menerima"}<span>{!booking.mitra ? "Penawaran dikirim kepada Mitra yang cocok."
+              : booking.mitra.phone || (booking.contactVisible ? "Mitra belum mencantumkan nomor telepon." : "Kontak tampil setelah Mitra menerima pesanan.")}</span></dd></div>
           </dl>
           {booking.notes && <div className="booking-note"><small>Catatan</small><p>{booking.notes}</p></div>}
 

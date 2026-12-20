@@ -44,7 +44,9 @@ router.get("/summary", authenticate, requireActiveAccount, asyncHandler(async (r
       prisma.booking.count({ where: { mitraId: req.user.id, status: "IN_PROGRESS" } }),
       prisma.booking.count({ where: { mitraId: req.user.id, status: "COMPLETED" } }),
       prisma.booking.count({ where: { mitraId: req.user.id, scheduledAt: { gte: todayStart, lt: todayEnd } } }),
-      prisma.booking.aggregate({ where: { mitraId: req.user.id, status: "COMPLETED" }, _sum: { totalPrice: true } })
+      // Pendapatan Mitra = jumlah EARNING di ledger saldo (70% jasa/add-on + 100% ongkos perjalanan),
+      // bukan total harga yang dibayar Customer.
+      prisma.mitraWalletLedger.aggregate({ where: { type: "EARNING", wallet: { mitraId: req.user.id } }, _sum: { amount: true } })
     ]);
     const [wallet, withdrawals, payoutAccount, legacyPending] = await Promise.all([
       prisma.mitraWallet.findUnique({ where: { mitraId: req.user.id } }),
@@ -62,7 +64,7 @@ router.get("/summary", authenticate, requireActiveAccount, asyncHandler(async (r
     return res.json({ summary: {
       totalBookings, pendingBookings, acceptedBookings, inProgressBookings, todayBookings,
       completedBookings: completed,
-      grossCompletedValue: toNumber(revenue._sum.totalPrice) || 0,
+      completedEarnings: toNumber(revenue._sum.amount) || 0,
       walletBalance: availableBalance,
       minWithdrawalAmount: MIN_WITHDRAWAL_AMOUNT,
       payoutAccount,

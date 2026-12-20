@@ -22,8 +22,11 @@ import { bookingInput, validateBookingSchedule } from "../utils/bookingValidatio
 import { mitraIsAvailable } from "../utils/bookingMatching.js";
 import { createMatchingOffers } from "../utils/bookingOffers.js";
 import { calculateMitraEarnings } from "../utils/wallet.js";
+import { requireUuidParams } from "../utils/params.js";
+import { applyBookingPrivacy, bookingPartySelect } from "../utils/bookingPrivacy.js";
 
 const router = Router();
+requireUuidParams(router, { id: "ID pesanan tidak valid.", photoId: "ID foto tidak valid." });
 const reviewTagsByRating = {
   5: ["Pelayanan sangat ramah", "Tepat waktu", "Pekerjaan rapi", "Hasil memuaskan", "Profesional", "Harga sesuai", "Komunikasi sangat baik"],
   4: ["Pelayanan baik", "Hasil pekerjaan bagus", "Respons cepat", "Tepat waktu", "Komunikasi baik", "Harga sesuai"],
@@ -36,8 +39,7 @@ const cleaningTitleConditions = cleaningTitleKeywords.map((keyword) => ({
 }));
 const bookingInclude = {
   service: { include: { category: true } },
-  customer: { select: { id: true, name: true, email: true, customerProfile: true } },
-  mitra: { select: { id: true, name: true, email: true, mitraProfile: true } },
+  ...bookingPartySelect,
   review: {
     include: { photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } } }
   },
@@ -46,7 +48,8 @@ const bookingInclude = {
   payment: true
 };
 
-function serializeBooking(booking) {
+function serializeBooking(rawBooking, viewer) {
+  const booking = applyBookingPrivacy(rawBooking, viewer);
   return {
     ...booking,
     totalPrice: toNumber(booking.totalPrice),
@@ -239,7 +242,7 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
         ? "Pemesanan tersimpan, tetapi jadwalnya telah lewat sebelum Mitra menerima penawaran."
         : "Pemesanan berhasil disimpan, tetapi belum ada Mitra yang cocok. Admin akan membantu mencarikan Mitra."
       : "Pemesanan berhasil dibuat dan penawaran telah dikirim kepada Mitra yang cocok.";
-  res.status(201).json({ booking: serializeBooking(booking), matchingStatus, message });
+  res.status(201).json({ booking: serializeBooking(booking, req.user), matchingStatus, message });
 }));
 
 router.get("/", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {
@@ -264,7 +267,7 @@ router.get("/", authenticate, requireActiveAccount, asyncHandler(async (req, res
     orderBy: { createdAt: "desc" },
     take: 150
   });
-  res.json({ bookings: bookings.map(serializeBooking) });
+  res.json({ bookings: bookings.map((booking) => serializeBooking(booking, req.user)) });
 }));
 
 router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res) => {
@@ -453,7 +456,7 @@ router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiv
     await writeAudit({ actorId: req.user.id, action: "BOOKING_ACCEPTED", entityType: "Booking", entityId: actionResult.booking.id });
   }
   res.json({
-    booking: serializeBooking(actionResult.booking),
+    booking: serializeBooking(actionResult.booking, req.user),
     message: input.action === "ACCEPT" ? "Pesanan diterima." : "Penawaran ditolak. Pesanan tetap menunggu Mitra lain."
   });
 }));
@@ -505,7 +508,7 @@ router.patch("/:id/mitra-status", authenticate, authorize("MITRA"), requireActiv
     return tx.booking.findUnique({ where: { id: booking.id }, include: bookingInclude });
   });
   await writeAudit({ actorId: req.user.id, action: `BOOKING_${input.status}`, entityType: "Booking", entityId: booking.id });
-  res.json({ booking: serializeBooking(updated), message: "Status pesanan diperbarui." });
+  res.json({ booking: serializeBooking(updated, req.user), message: "Status pesanan diperbarui." });
 }));
 
 router.post("/:id/photos/completion", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res, next) => {
@@ -707,18 +710,24 @@ router.post("/:id/claim", authenticate, authorize("CUSTOMER"), requireActiveAcco
       .min(10, "Penjelasan klaim minimal 10 karakter.")
       .max(1000, "Penjelasan klaim maksimal 1000 karakter.")
   }).strict().parse(req.body);
-  const booking = await prisma.booking.findFirst({ where: { id: req.params.id, customerId: req.user.id } });
-  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
-  if (booking.status !== "COMPLETED") return res.status(409).json({ message: "Klaim hanya dapat diajukan untuk pesanan selesai." });
-  const openClaim = await prisma.claim.findFirst({ where: { bookingId: booking.id, type: input.type, status: "OPEN" }, select: { code: true } });
-  if (openClaim) return res.status(409).json({ message: `Klaim jenis ini masih diproses dengan kode ${openClaim.code}.` });
-  const hours = (Date.now() - booking.updatedAt.getTime()) / 3600000;
-  if (input.type === "KEBERSIHAN" ? hours > 1 : hours > 24) {
-    return res.status(409).json({ message: "Batas waktu pengajuan klaim pesanan telah berakhir." });
-  }
-  const code = `GR-${randomBytes(4).toString("hex").toUpperCase()}`;
-  const claim = await prisma.claim.create({
-    data: { code, bookingId: booking.id, customerId: req.user.id, type: input.type, description: input.description }
+  const claimError = (status, message) => Object.assign(new Error(message), { status });
+  // Baris pesanan dikunci agar dua request klaim yang datang bersamaan diproses berurutan:
+  // request kedua baru membaca klaim OPEN setelah request pertama selesai menyimpannya.
+  const claim = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${req.params.id}::uuid FOR UPDATE`;
+    const booking = await tx.booking.findFirst({ where: { id: req.params.id, customerId: req.user.id } });
+    if (!booking) throw claimError(404, "Pesanan tidak ditemukan.");
+    if (booking.status !== "COMPLETED") throw claimError(409, "Klaim hanya dapat diajukan untuk pesanan selesai.");
+    const openClaim = await tx.claim.findFirst({ where: { bookingId: booking.id, type: input.type, status: "OPEN" }, select: { code: true } });
+    if (openClaim) throw claimError(409, `Klaim jenis ini masih diproses dengan kode ${openClaim.code}.`);
+    const hours = (Date.now() - booking.updatedAt.getTime()) / 3600000;
+    if (input.type === "KEBERSIHAN" ? hours > 1 : hours > 24) {
+      throw claimError(409, "Batas waktu pengajuan klaim pesanan telah berakhir.");
+    }
+    const code = `GR-${randomBytes(4).toString("hex").toUpperCase()}`;
+    return tx.claim.create({
+      data: { code, bookingId: booking.id, customerId: req.user.id, type: input.type, description: input.description }
+    });
   });
   await writeAudit({ actorId: req.user.id, action: "CLAIM_CREATED", entityType: "Claim", entityId: claim.id, details: claim.code });
   res.status(201).json({ claim, message: `Klaim berhasil diajukan dengan kode ${claim.code}.` });
@@ -769,7 +778,7 @@ router.patch("/:id/confirm", authenticate, authorize("CUSTOMER"), requireActiveA
     return tx.booking.findUnique({ where: { id: booking.id }, include: bookingInclude });
   });
   await writeAudit({ actorId: req.user.id, action: "BOOKING_COMPLETED", entityType: "Booking", entityId: booking.id });
-  res.json({ booking: serializeBooking(updated), message: "Pesanan dikonfirmasi selesai." });
+  res.json({ booking: serializeBooking(updated, req.user), message: "Pesanan dikonfirmasi selesai." });
 }));
 
 router.patch("/:id/cancel", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
@@ -799,7 +808,7 @@ router.patch("/:id/cancel", authenticate, authorize("CUSTOMER"), requireActiveAc
     if (booking.mitraId) await tx.notification.create({ data: { userId: booking.mitraId, title: "Pesanan dibatalkan", message: "Customer membatalkan pesanan." } });
     return tx.booking.findUnique({ where: { id: booking.id }, include: bookingInclude });
   });
-  res.json({ booking: serializeBooking(updated), message: "Pesanan berhasil dibatalkan." });
+  res.json({ booking: serializeBooking(updated, req.user), message: "Pesanan berhasil dibatalkan." });
 }));
 
 router.post("/:id/review", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res, next) => {

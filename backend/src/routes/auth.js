@@ -6,6 +6,7 @@ import { prisma } from "../config/prisma.js";
 import { authenticate } from "../middleware/auth.js";
 import { asyncHandler, publicUser } from "../utils/http.js";
 import { canAuthenticateUser } from "../utils/accountAccess.js";
+import { isDemoAccountBlocked } from "../utils/demoAccounts.js";
 import { registerableMitraBusinessTypeSchema } from "../utils/mitraRequirements.js";
 
 const router = Router();
@@ -58,6 +59,9 @@ router.get("/csrf", asyncHandler(async (req, res) => {
 
 router.post("/register", asyncHandler(async (req, res) => {
   const input = registerSchema.parse(req.body);
+  if (isDemoAccountBlocked({ email: input.email })) {
+    return res.status(400).json({ message: "Domain email ini khusus akun demo dan tidak dapat didaftarkan." });
+  }
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) return res.status(409).json({ message: "Email sudah terdaftar." });
 
@@ -125,6 +129,9 @@ router.post("/login", asyncHandler(async (req, res) => {
 
   if (!user || !validPassword) {
     return res.status(401).json({ message: "Email atau password tidak sesuai." });
+  }
+  if (isDemoAccountBlocked(user)) {
+    return res.status(403).json({ message: "Akun demo tidak dapat digunakan di lingkungan production." });
   }
   if (!canAuthenticateUser(user)) {
     return res.status(403).json({ message: "Akun tidak dapat digunakan atau status verifikasi tidak konsisten. Hubungi administrator." });

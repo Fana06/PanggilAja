@@ -2,8 +2,10 @@ import { Router } from "express";
 import { authenticate, requireActiveAccount } from "../middleware/auth.js";
 import { prisma } from "../config/prisma.js";
 import { asyncHandler } from "../utils/http.js";
+import { requireUuidParams } from "../utils/params.js";
 
 const router = Router();
+requireUuidParams(router, { id: "ID notifikasi tidak valid." });
 router.use(authenticate, requireActiveAccount);
 
 router.get("/", asyncHandler(async (req, res) => {
