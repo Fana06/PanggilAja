@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, formatCurrency, formatDate } from "../../services/api";
 import { Alert, Button, EmptyState, Loading, MetricCard, PageHeading, StatusBadge, Table, useFeedback } from "../../components/UI";
+import { formatPoints } from "../../utils/geography";
 
 const transactionTypeLabels = { EARNING: "Pendapatan", WITHDRAWAL: "Pencairan", REFUND: "Pengembalian saldo", ADJUSTMENT: "Penyesuaian" };
 const withdrawalStatusLabels = { PENDING: "Menunggu transfer", PAID: "Dibayar", REJECTED: "Ditolak", CANCELLED: "Dibatalkan" };
@@ -67,7 +68,7 @@ export default function AdminWalletsPage() {
       <form className="toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); setSearchTerm(q.trim()); }}>
         <input
           type="search"
-          placeholder="Cari nama Mitra, nama usaha, atau email..."
+          placeholder="Cari nama Mitra atau usaha..."
           value={q}
           onChange={(event) => setQ(event.target.value)}
           maxLength={100}
@@ -80,34 +81,37 @@ export default function AdminWalletsPage() {
         <EmptyState icon="wallet" title="Tidak ada data wallet" description="Belum ada Mitra yang cocok dengan filter pencarian." />
       ) : (
         <>
-          <Table
-            columns={[
-              {
-                key: "mitra",
-                label: "Mitra",
-                render: (row) => (
-                  <div className="table-primary">
+          <div className="wallet-cards-grid">
+            {data.wallets.map((row) => (
+              <article className="wallet-admin-card" key={row.mitraId}>
+                <div className="wallet-admin-card-head">
+                  <div>
                     <strong>{row.businessName}</strong>
                     <small>{row.name} · {row.email}</small>
                   </div>
-                )
-              },
-              { key: "status", label: "Status", render: (row) => <StatusBadge status={row.status} /> },
-              { key: "available", label: "Saldo tersedia", render: (row) => <strong>{formatCurrency(row.availableBalance)}</strong> },
-              { key: "reserved", label: "Saldo tertahan", render: (row) => formatCurrency(row.reservedBalance) },
-              { key: "earnings", label: "Total pendapatan", render: (row) => formatCurrency(row.totalEarnings) },
-              { key: "withdrawn", label: "Total dicairkan", render: (row) => formatCurrency(row.totalWithdrawn) },
-              {
-                key: "payout",
-                label: "Rekening",
-                render: (row) => row.payoutAccount
-                  ? <span>{row.payoutAccount.bankName} · {row.payoutAccount.accountNumber}</span>
-                  : <span className="muted-link">Belum diisi</span>
-              },
-              {
-                key: "actions",
-                label: "Detail",
-                render: (row) => (
+                  <StatusBadge status={row.status} context="account" />
+                </div>
+                <div className="wallet-admin-stats">
+                  <div>
+                    <small>Saldo siap cair</small>
+                    <strong>{formatCurrency(row.withdrawableBalance ?? row.availableBalance)}</strong>
+                    <span>{formatPoints(row.withdrawableBalance ?? row.availableBalance)}</span>
+                  </div>
+                  <div>
+                    <small>Tertahan (1×24j / Klaim)</small>
+                    <strong>{formatCurrency((row.heldBalance ?? 0) + (row.reservedBalance ?? 0))}</strong>
+                    <span>Pending tarik: {formatCurrency(row.reservedBalance)}</span>
+                  </div>
+                  <div>
+                    <small>Total pendapatan &amp; kuota</small>
+                    <strong>{formatCurrency(row.totalEarnings)}</strong>
+                    <span>Dicairkan: {formatCurrency(row.totalWithdrawn)} · Transfer {row.transfersUsedThisMonth ?? 0}/8</span>
+                  </div>
+                </div>
+                <div className="wallet-admin-card-foot">
+                  <span className="muted-link">
+                    {row.payoutAccount ? `${row.payoutAccount.bankName} · ${row.payoutAccount.accountNumber}` : "Rekening belum diisi"}
+                  </span>
                   <Button
                     size="small"
                     variant={selectedMitraId === row.mitraId ? "primary" : "secondary"}
@@ -115,12 +119,10 @@ export default function AdminWalletsPage() {
                   >
                     Lihat Ledger
                   </Button>
-                )
-              }
-            ]}
-            rows={data.wallets}
-            empty="Tidak ada wallet Mitra."
-          />
+                </div>
+              </article>
+            ))}
+          </div>
           {totalPages > 1 && (
             <div className="wallet-pagination">
               <Button variant="secondary" size="small" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Sebelumnya</Button>
@@ -145,8 +147,10 @@ export default function AdminWalletsPage() {
         {detailLoading && !detail ? <Loading /> : detail && (
           <>
             <div className="service-card-summary" style={{ marginBottom: 14 }}>
-              <span>Saldo tersedia: <strong>{formatCurrency(detail.summary.availableBalance)}</strong></span>
-              <span>Saldo tertahan: <strong>{formatCurrency(detail.summary.reservedBalance)}</strong></span>
+              <span>Siap cair: <strong>{formatCurrency(detail.summary.withdrawableBalance ?? detail.summary.availableBalance)} ({formatPoints(detail.summary.withdrawableBalance ?? detail.summary.availableBalance)})</strong></span>
+              <span>Tertahan 1×24j / Klaim: <strong>{formatCurrency(detail.summary.heldBalance ?? 0)}</strong></span>
+              <span>Pending penarikan: <strong>{formatCurrency(detail.summary.reservedBalance)}</strong></span>
+              <span>Kuota transfer gratis: <strong>{detail.summary.freeTransfersRemaining ?? 8} / 8 bulan ini</strong></span>
               <span>Total pendapatan: <strong>{formatCurrency(detail.summary.totalEarnings)}</strong></span>
               <span>Total dicairkan: <strong>{formatCurrency(detail.summary.totalWithdrawn)}</strong></span>
             </div>

@@ -56,6 +56,8 @@ export function applyBookingPrivacy(booking, viewer) {
       ...booking,
       customer,
       serviceAddress: showContact ? booking.serviceAddress : null,
+      customerLat: showContact ? booking.customerLat : null,
+      customerLng: showContact ? booking.customerLng : null,
       addressHidden: !showContact,
       payment: booking.payment ? { status: booking.payment.status } : null
     };
@@ -67,6 +69,8 @@ export function applyBookingPrivacy(booking, viewer) {
     customer: booking.customer ? { id: booking.customer.id, name: booking.customer.name } : booking.customer,
     mitra: booking.mitra ? { id: booking.mitra.id, name: booking.mitra.name } : booking.mitra,
     serviceAddress: null,
+    customerLat: null,
+    customerLng: null,
     payment: booking.payment ? { status: booking.payment.status } : null
   };
 }

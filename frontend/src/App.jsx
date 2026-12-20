@@ -16,6 +16,7 @@ import AdminAuditLogPage from "./pages/admin/AdminAuditLogPage";
 import ErrorBoundary from "./components/ErrorBoundary";
 import MitraOverview from "./pages/mitra/MitraOverview";
 import MitraBookingsPage from "./pages/mitra/MitraBookingsPage";
+import MitraSchedulePage from "./pages/mitra/MitraSchedulePage";
 import MitraWalletPage from "./pages/mitra/MitraWalletPage";
 import CustomerOverview from "./pages/customer/CustomerOverview";
 import CustomerBookingsPage from "./pages/customer/CustomerBookingsPage";
@@ -61,7 +62,7 @@ function AppRoutes() {
           <Route path="/mitra" element={<MitraOverview />} />
           <Route path="/mitra/services" element={<Navigate to="/mitra" replace />} />
           <Route path="/mitra/bookings" element={<MitraBookingsPage />} />
-          <Route path="/mitra/schedule" element={<MitraBookingsPage />} />
+          <Route path="/mitra/schedule" element={<MitraSchedulePage />} />
           <Route path="/mitra/wallet" element={<MitraWalletPage />} />
         </Route>
       </Route>

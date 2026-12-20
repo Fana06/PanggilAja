@@ -1,6 +1,10 @@
+import { computeMitraDistanceKm, resolveLocationPoint } from "./geography.js";
+
 export const MATCHING_OFFER_INTERVAL_MINUTES = 10;
 export const MATCHING_TIMEOUT_MINUTES = 30;
 export const MIN_MITRA_RATING = 4;
+export const ROLLING_RATING_WINDOW = 20;
+export const PUBLIC_RATING_MIN_REVIEWS = 5;
 const BOOKING_TIMEZONE_OFFSET_MINUTES = 7 * 60;
 
 function normalizeLocation(value) {
@@ -55,16 +59,56 @@ export function validateScheduleUpdateConflict(activeBookings, schedule) {
   });
 }
 
-export function mitraMatchesBooking(profile, booking) {
-  if (!profile || !booking.serviceCity) return false;
-  if (profile.isAvailable === false) return false;
-  if (booking.genderPreference !== "ANY" && profile.gender !== booking.genderPreference) return false;
+export function summarizeMitraRating(reviews = []) {
+  const recent = Array.isArray(reviews) ? reviews.slice(0, ROLLING_RATING_WINDOW) : [];
+  const count = recent.length;
+  const average = count > 0
+    ? Math.round((recent.reduce((sum, r) => sum + Number(r.rating || 0), 0) / count) * 100) / 100
+    : 0;
+  return {
+    count,
+    average,
+    publicVisible: count >= PUBLIC_RATING_MIN_REVIEWS,
+    windowSize: ROLLING_RATING_WINDOW
+  };
+}
 
+export function mitraMatchesBooking(profile, booking) {
+  if (!profile) return false;
+  if (profile.isAvailable === false) return false;
+  if (booking.genderPreference && booking.genderPreference !== "ANY" && profile.gender !== booking.genderPreference) {
+    return false;
+  }
+
+  const hasCustomerCoords = Number.isFinite(Number(booking.customerLat))
+    && Number.isFinite(Number(booking.customerLng))
+    && (Number(booking.customerLat) !== 0 || Number(booking.customerLng) !== 0);
+
+  if (hasCustomerCoords) {
+    const distanceInfo = computeMitraDistanceKm(
+      { latitude: Number(booking.customerLat), longitude: Number(booking.customerLng), source: "EXACT_COORDS" },
+      profile
+    );
+    if (distanceInfo) return true;
+  }
+
+  if (!booking.serviceCity) return false;
   const areas = [
     profile.city,
+    profile.areaLabel,
     ...(profile.serviceArea || "").split(/[,;|]/)
   ];
   return areas.some((area) => isLocationMatch(booking.serviceCity, area));
+}
+
+export function resolveCandidateDistanceKm(profile, booking) {
+  const customerPoint = resolveLocationPoint({
+    latitude: booking?.customerLat,
+    longitude: booking?.customerLng,
+    areaLabel: booking?.customerArea,
+    city: booking?.serviceCity
+  });
+  return computeMitraDistanceKm(customerPoint, profile)?.distanceKm ?? null;
 }
 
 export function mitraIsAvailable(bookings, scheduledAt, durationMinutes, now = new Date()) {
@@ -87,6 +131,13 @@ export function mitraIsAvailable(bookings, scheduledAt, durationMinutes, now = n
 
 export function sortMatchingCandidates(candidates) {
   return [...candidates].sort((a, b) => {
+    const aHasDist = typeof a.distanceKm === "number" && Number.isFinite(a.distanceKm);
+    const bHasDist = typeof b.distanceKm === "number" && Number.isFinite(b.distanceKm);
+    if (aHasDist && bHasDist && a.distanceKm !== b.distanceKm) {
+      return a.distanceKm - b.distanceKm;
+    }
+    if (aHasDist !== bHasDist) return aHasDist ? -1 : 1;
+
     const aHasRating = a.ratingCount > 0;
     const bHasRating = b.ratingCount > 0;
     const aScore = aHasRating ? a.ratingAverage : 4.5;

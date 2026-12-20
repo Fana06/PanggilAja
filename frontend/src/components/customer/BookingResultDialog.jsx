@@ -5,6 +5,8 @@ import { useModalBehavior } from "../../hooks/useModalBehavior";
 import { Icon } from "../Icons";
 import { Button } from "../UI";
 
+import { formatDistanceKm } from "../../utils/geography";
+
 /** Pop up pemberitahuan setelah customer menekan tombol pesan. */
 export default function BookingResultDialog({ result, onClose }) {
   const navigate = useNavigate();
@@ -31,9 +33,10 @@ export default function BookingResultDialog({ result, onClose }) {
         <p id="booking-result-message">{message}</p>
 
         {booking && <dl className="booking-result-summary">
-          <div><dt>ID Pesanan</dt><dd>#{String(booking.id || "").slice(0, 8).toUpperCase()}</dd></div>
+          <div><dt>Kode Pesanan</dt><dd>{booking.code || `#${String(booking.id || "").slice(0, 8).toUpperCase()}`}</dd></div>
           <div><dt>Layanan</dt><dd>{booking.service?.title || "-"}</dd></div>
           <div><dt>Jadwal</dt><dd>{formatDate(booking.scheduledAt, true)}</dd></div>
+          <div><dt>Estimasi jarak</dt><dd>{formatDistanceKm(booking.estimatedDistanceKm ?? booking.transportationDistance)}</dd></div>
           <div><dt>Total</dt><dd className="booking-result-total">{formatCurrency(booking.totalPrice)}</dd></div>
         </dl>}
 

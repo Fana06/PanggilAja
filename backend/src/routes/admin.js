@@ -9,6 +9,7 @@ import {
   REQUIRED_VERIFICATION_DOCUMENT_TYPES
 } from "../utils/mitraRequirements.js";
 import { mitraIsAvailable, mitraMatchesBooking } from "../utils/bookingMatching.js";
+import { FREE_MONTHLY_TRANSFERS, computeWalletHoldBreakdown, jakartaMonthStart, rupiahToPoints } from "../utils/wallet.js";
 import { requireUuidParams } from "../utils/params.js";
 import { AUDIT_LOG_PAGE_SIZE, auditLogQuerySchema, buildAuditLogWhere } from "../utils/auditLogQuery.js";
 
@@ -201,6 +202,8 @@ router.get("/bookings", asyncHandler(async (req, res) => {
       mitra: { select: { id: true, name: true, email: true, mitraProfile: true } },
       offers: { include: { mitra: { select: { id: true, name: true, mitraProfile: { select: { businessName: true } } } } } },
       review: { include: { photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } } } },
+      customerReview: true,
+      claims: { orderBy: { createdAt: "desc" } },
       photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } },
       payment: true
     },
@@ -211,6 +214,13 @@ router.get("/bookings", asyncHandler(async (req, res) => {
     bookings: bookings.map((booking) => ({
       ...booking,
       totalPrice: toNumber(booking.totalPrice),
+      distanceFee: toNumber(booking.distanceFee),
+      transportationDistance: booking.transportationDistance !== null && booking.transportationDistance !== undefined ? toNumber(booking.transportationDistance) : null,
+      estimatedDistanceKm: booking.estimatedDistanceKm !== null && booking.estimatedDistanceKm !== undefined ? toNumber(booking.estimatedDistanceKm) : null,
+      additionalPaymentDue: toNumber(booking.additionalPaymentDue),
+      roomLength: booking.roomLength !== null && booking.roomLength !== undefined ? toNumber(booking.roomLength) : null,
+      roomWidth: booking.roomWidth !== null && booking.roomWidth !== undefined ? toNumber(booking.roomWidth) : null,
+      roomArea: booking.roomArea !== null && booking.roomArea !== undefined ? toNumber(booking.roomArea) : null,
       payment: booking.payment ? { ...booking.payment, url: `/api/v1/bookings/${booking.id}/payment-proof` } : null,
       photos: booking.photos.map((photo) => ({ ...photo, url: `/api/v1/bookings/${booking.id}/photos/${photo.id}` })),
       review: booking.review ? {
@@ -425,12 +435,40 @@ router.get("/wallets", asyncHandler(async (req, res) => {
 
   const earningMap = new Map(earningsByWallet.map((row) => [row.walletId, toNumber(row._sum.amount) || 0]));
   const paidMap = new Map(paidWithdrawals.map((row) => [row.mitraId, toNumber(row._sum.amount) || 0]));
+  const monthStart = jakartaMonthStart();
+  const [recentLedgers, activeClaims, monthlyTransfers] = await Promise.all([
+    walletIds.length
+      ? prisma.mitraWalletLedger.findMany({
+          where: { walletId: { in: walletIds }, type: "EARNING" },
+          select: { walletId: true, bookingId: true, type: true, amount: true, availableAt: true }
+        })
+      : [],
+    mitraIds.length
+      ? prisma.claim.findMany({
+          where: { status: { in: ["OPEN", "APPEAL"] }, booking: { mitraId: { in: mitraIds } } },
+          select: { bookingId: true, booking: { select: { mitraId: true } } }
+        })
+      : [],
+    mitraIds.length
+      ? prisma.mitraWithdrawal.groupBy({
+          by: ["mitraId"],
+          where: { mitraId: { in: mitraIds }, status: { in: ["PENDING", "PAID"] }, createdAt: { gte: monthStart } },
+          _count: { _all: true }
+        })
+      : []
+  ]);
+  const monthlyTransferMap = new Map(monthlyTransfers.map((r) => [r.mitraId, r._count._all]));
 
   const wallets = mitras.map((mitra) => {
     const rawBalance = toNumber(mitra.wallet?.balance) || 0;
     const pendingRows = pendingWithdrawals.filter((row) => row.mitraId === mitra.id);
     const reservedPending = pendingRows.filter((row) => row.balanceReserved).reduce((s, r) => s + (toNumber(r._sum.amount) || 0), 0);
     const legacyPending = pendingRows.filter((row) => !row.balanceReserved).reduce((s, r) => s + (toNumber(r._sum.amount) || 0), 0);
+    const available = Math.max(0, rawBalance - legacyPending);
+    const mitraLedgers = mitra.wallet ? recentLedgers.filter((l) => l.walletId === mitra.wallet.id) : [];
+    const mitraClaims = new Set(activeClaims.filter((c) => c.booking?.mitraId === mitra.id).map((c) => c.bookingId));
+    const breakdown = computeWalletHoldBreakdown({ balance: available, ledgerEntries: mitraLedgers, activeClaimBookingIds: mitraClaims });
+    const transfersUsedThisMonth = monthlyTransferMap.get(mitra.id) || 0;
     return {
       mitraId: mitra.id,
       name: mitra.name,
@@ -439,7 +477,13 @@ router.get("/wallets", asyncHandler(async (req, res) => {
       businessName: mitra.mitraProfile?.businessName || mitra.name,
       verificationStatus: mitra.mitraProfile?.verificationStatus || null,
       payoutAccount: mitra.payoutAccount,
-      availableBalance: Math.max(0, rawBalance - legacyPending),
+      availableBalance: available,
+      withdrawableBalance: breakdown.withdrawableBalance,
+      heldBalance: breakdown.heldBalance,
+      availablePoints: breakdown.totalPoints,
+      withdrawablePoints: breakdown.withdrawablePoints,
+      transfersUsedThisMonth,
+      freeTransfersRemaining: Math.max(0, FREE_MONTHLY_TRANSFERS - transfersUsedThisMonth),
       reservedBalance: reservedPending + legacyPending,
       totalEarnings: mitra.wallet ? (earningMap.get(mitra.wallet.id) || 0) : 0,
       totalWithdrawn: paidMap.get(mitra.id) || 0,
@@ -505,6 +549,20 @@ router.get("/wallets/:mitraId", asyncHandler(async (req, res) => {
   const rawBalance = toNumber(mitra.wallet?.balance) || 0;
   const reservedPending = pendingGrouped.filter((r) => r.balanceReserved).reduce((s, r) => s + (toNumber(r._sum.amount) || 0), 0);
   const legacyPending = pendingGrouped.filter((r) => !r.balanceReserved).reduce((s, r) => s + (toNumber(r._sum.amount) || 0), 0);
+  const available = Math.max(0, rawBalance - legacyPending);
+  const monthStart = jakartaMonthStart();
+  const [earningLedger, activeClaims, transfersUsedThisMonth] = await Promise.all([
+    walletId
+      ? prisma.mitraWalletLedger.findMany({ where: { walletId, type: "EARNING" }, select: { bookingId: true, type: true, amount: true, availableAt: true } })
+      : [],
+    prisma.claim.findMany({ where: { status: { in: ["OPEN", "APPEAL"] }, booking: { mitraId: mitra.id } }, select: { bookingId: true } }),
+    prisma.mitraWithdrawal.count({ where: { mitraId: mitra.id, status: { in: ["PENDING", "PAID"] }, createdAt: { gte: monthStart } } })
+  ]);
+  const breakdown = computeWalletHoldBreakdown({
+    balance: available,
+    ledgerEntries: earningLedger,
+    activeClaimBookingIds: new Set(activeClaims.map((c) => c.bookingId))
+  });
   const totals = { EARNING: 0, WITHDRAWAL: 0, REFUND: 0, ADJUSTMENT: 0 };
   for (const row of ledgerGrouped) totals[row.type] = toNumber(row._sum.amount) || 0;
 
@@ -520,7 +578,13 @@ router.get("/wallets/:mitraId", asyncHandler(async (req, res) => {
       payoutAccount: mitra.payoutAccount
     },
     summary: {
-      availableBalance: Math.max(0, rawBalance - legacyPending),
+      availableBalance: available,
+      withdrawableBalance: breakdown.withdrawableBalance,
+      heldBalance: breakdown.heldBalance,
+      availablePoints: breakdown.totalPoints,
+      withdrawablePoints: breakdown.withdrawablePoints,
+      transfersUsedThisMonth,
+      freeTransfersRemaining: Math.max(0, FREE_MONTHLY_TRANSFERS - transfersUsedThisMonth),
       reservedBalance: reservedPending + legacyPending,
       totalEarnings: totals.EARNING,
       totalWithdrawn: toNumber(paidGrouped._sum.amount) || 0,
@@ -528,7 +592,7 @@ router.get("/wallets/:mitraId", asyncHandler(async (req, res) => {
     },
     transactions: ledgerRows.map((row) => ({ ...row, amount: toNumber(row.amount) })),
     transactionsTotal: ledgerTotal,
-    withdrawals: withdrawals.map((row) => ({ ...row, amount: toNumber(row.amount) })),
+    withdrawals: withdrawals.map((row) => ({ ...row, amount: toNumber(row.amount), transferFee: toNumber(row.transferFee), netAmount: toNumber(row.netAmount) || toNumber(row.amount) })),
     withdrawalsTotal: withdrawalTotal,
     page: input.page,
     withdrawalPage: input.withdrawalPage,
@@ -543,16 +607,19 @@ router.get("/protection-fund", asyncHandler(async (req, res) => {
   }).parse(req.query);
 
   const where = input.type ? { type: input.type } : {};
-  const [policy, rows, total, grouped] = await Promise.all([
+  const monthStart = jakartaMonthStart();
+  const prevMonthStart = jakartaMonthStart(new Date(monthStart.getTime() - 24 * 60 * 60 * 1000));
+  const [policy, rows, total, grouped, recentComps] = await Promise.all([
     prisma.protectionFundPolicy.upsert({
       where: { key: "default" },
       update: {},
       create: {
         key: "default",
-        isEnabled: false,
+        isEnabled: true,
         contributionRate: 0,
-        maxCompensation: 0,
-        notes: "Kebijakan kontribusi & kompensasi Dana Proteksi menunggu keputusan pemilik produk."
+        contributionPerOrder: 1000,
+        maxCompensation: 500000,
+        notes: "Proteksi Dasar gratis per pesanan (Proposal Week 14): iuran Rp1.000/pesanan dari porsi perusahaan, batas ganti rugi Rp500.000/kejadian."
       }
     }),
     prisma.protectionFundLedger.findMany({
@@ -561,32 +628,102 @@ router.get("/protection-fund", asyncHandler(async (req, res) => {
       skip: (input.page - 1) * ADMIN_PAGE_SIZE,
       take: ADMIN_PAGE_SIZE,
       include: {
-        booking: { select: { id: true, status: true, service: { select: { title: true } } } },
+        booking: { select: { id: true, code: true, status: true, service: { select: { title: true } } } },
         claim: { select: { id: true, code: true, type: true, status: true } },
         actor: { select: { id: true, name: true, role: true } }
       }
     }),
     prisma.protectionFundLedger.count({ where }),
-    prisma.protectionFundLedger.groupBy({ by: ["type"], _sum: { amount: true } })
+    prisma.protectionFundLedger.groupBy({ by: ["type"], _sum: { amount: true } }),
+    prisma.protectionFundLedger.findMany({
+      where: { type: "COMPENSATION", createdAt: { gte: prevMonthStart } },
+      select: { amount: true, createdAt: true }
+    })
   ]);
 
   const totals = { CONTRIBUTION: 0, COMPENSATION: 0, ADJUSTMENT: 0 };
   for (const row of grouped) totals[row.type] = toNumber(row._sum.amount) || 0;
   const balance = totals.CONTRIBUTION + totals.COMPENSATION + totals.ADJUSTMENT;
+  const currentMonthClaims = Math.abs(recentComps.filter((e) => e.createdAt >= monthStart).reduce((s, e) => s + toNumber(e.amount), 0));
+  const previousMonthClaims = Math.abs(recentComps.filter((e) => e.createdAt < monthStart).reduce((s, e) => s + toNumber(e.amount), 0));
+  const monthlyOverLimitAlert = currentMonthClaims > 500000 && previousMonthClaims > 500000;
 
   res.json({
     policy: {
       ...policy,
       contributionRate: toNumber(policy.contributionRate),
+      contributionPerOrder: toNumber(policy.contributionPerOrder),
       maxCompensation: toNumber(policy.maxCompensation)
     },
     balance,
     totals,
+    monthlyStats: {
+      currentMonthClaims,
+      previousMonthClaims,
+      alertThreshold: 500000,
+      monthlyOverLimitAlert
+    },
     ledger: rows.map((row) => ({ ...row, amount: toNumber(row.amount) })),
     total,
     page: input.page,
     pageSize: ADMIN_PAGE_SIZE
   });
+}));
+
+router.patch("/protection-fund/policy", asyncHandler(async (req, res) => {
+  const input = z.object({
+    isEnabled: z.boolean().optional(),
+    contributionPerOrder: z.coerce.number().min(0).max(500000).optional(),
+    maxCompensation: z.coerce.number().min(0).max(50000000).optional(),
+    notes: z.string().trim().max(500).optional()
+  }).parse(req.body || {});
+  const updated = await prisma.protectionFundPolicy.upsert({
+    where: { key: "default" },
+    create: {
+      key: "default",
+      isEnabled: input.isEnabled ?? true,
+      contributionPerOrder: input.contributionPerOrder ?? 1000,
+      maxCompensation: input.maxCompensation ?? 500000,
+      notes: input.notes ?? null
+    },
+    update: input
+  });
+  await writeAudit({ actorId: req.user.id, action: "PROTECTION_POLICY_UPDATED", entityType: "ProtectionFundPolicy", entityId: updated.id });
+  res.json({
+    policy: {
+      ...updated,
+      contributionRate: toNumber(updated.contributionRate),
+      contributionPerOrder: toNumber(updated.contributionPerOrder),
+      maxCompensation: toNumber(updated.maxCompensation)
+    },
+    message: "Kebijakan Dana Proteksi diperbarui."
+  });
+}));
+
+router.post("/protection-fund/adjust", asyncHandler(async (req, res) => {
+  const input = z.object({
+    type: z.enum(["ADJUSTMENT", "COMPENSATION"]),
+    amount: z.coerce.number().refine((v) => v !== 0 && Math.abs(v) <= 50000000, "Nominal tidak valid."),
+    claimId: z.uuid().optional().nullable(),
+    bookingId: z.uuid().optional().nullable(),
+    description: z.string().trim().min(5).max(300)
+  }).parse(req.body || {});
+  const signedAmount = input.type === "COMPENSATION" ? -Math.abs(input.amount) : input.amount;
+  if (input.type === "COMPENSATION" && Math.abs(signedAmount) > 500000) {
+    return res.status(400).json({ message: "Batas kompensasi Proteksi Dasar maksimal Rp500.000 per kejadian." });
+  }
+  const entry = await prisma.protectionFundLedger.create({
+    data: {
+      type: input.type,
+      amount: signedAmount,
+      claimId: input.claimId || null,
+      bookingId: input.bookingId || null,
+      actorId: req.user.id,
+      description: input.description
+    }
+  });
+  await writeAudit({ actorId: req.user.id, action: `PROTECTION_${input.type}`, entityType: "ProtectionFundLedger", entityId: entry.id, details: `${signedAmount}` });
+  res.status(201).json({ entry: { ...entry, amount: toNumber(entry.amount) }, message: "Mutasi Dana Proteksi berhasil dicatat." });
 }));
 
 router.get("/withdrawals", asyncHandler(async (req, res) => {
@@ -595,7 +732,15 @@ router.get("/withdrawals", asyncHandler(async (req, res) => {
     orderBy: { createdAt: "desc" },
     take: 200
   });
-  res.json({ withdrawals: withdrawals.map((item) => ({ ...item, amount: toNumber(item.amount), wallet: { ...item.wallet, balance: toNumber(item.wallet.balance) } })) });
+  res.json({
+    withdrawals: withdrawals.map((item) => ({
+      ...item,
+      amount: toNumber(item.amount),
+      transferFee: toNumber(item.transferFee),
+      netAmount: toNumber(item.netAmount) || toNumber(item.amount),
+      wallet: { ...item.wallet, balance: toNumber(item.wallet.balance) }
+    }))
+  });
 }));
 
 router.patch("/withdrawals/:id/decision", asyncHandler(async (req, res) => {
@@ -711,6 +856,9 @@ router.patch("/bookings/:id/assign", asyncHandler(async (req, res) => {
         status: true,
         mitraId: true,
         serviceCity: true,
+        customerLat: true,
+        customerLng: true,
+        customerArea: true,
         scheduledAt: true,
         genderPreference: true
       }

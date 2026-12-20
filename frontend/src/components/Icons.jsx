@@ -45,7 +45,7 @@ export function Icon({ name, size = 18, strokeWidth = 1.8, className = "" }) {
 export function BrandMark({ size = "md", className = "" }) {
   return (
     <span className={`brand-mark brand-mark-${size} ${className}`.trim()} aria-hidden="true">
-      <img src="/logo-panggilaja.png" alt="" decoding="async" />
+      <img src="/logo-panggilaja.png" alt="PanggilAja" width={26} height={26} loading="eager" />
     </span>
   );
 }

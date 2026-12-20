@@ -9,6 +9,7 @@ import { cleaningTitleKeywords } from "../utils/cleaningScope.js";
 import { serviceInput, serviceUpdateInput } from "../utils/serviceValidation.js";
 import { requireUuidParams } from "../utils/params.js";
 import { provisionDefaultAddons } from "../utils/defaultAddons.js";
+import { UMY_AREA_PRESETS } from "../utils/geography.js";
 
 const router = Router();
 requireUuidParams(router, { id: "ID layanan, kategori, atau add-on tidak valid." });
@@ -169,13 +170,19 @@ router.get("/admin", authenticate, authorize("ADMIN"), requireActiveAccount, asy
   });
 }));
 
+router.get("/areas", (req, res) => {
+  res.json({ areas: UMY_AREA_PRESETS });
+});
+
 router.post("/addons/provision-defaults", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
-  const result = await provisionDefaultAddons(prisma, { actorId: req.user.id });
+  const forceSync = Boolean(req.body?.forceSync);
+  const result = await provisionDefaultAddons(prisma, { actorId: req.user.id, forceSync });
+  const changed = result.created.length + (result.updated?.length || 0);
   res.json({
     ...result,
-    message: result.created.length
-      ? `${result.created.length} add-on standar berhasil diaktifkan.`
-      : "Semua add-on standar sudah tersedia di katalog."
+    message: changed
+      ? `Berhasil menyinkronkan ${result.created.length} add-on baru dan memperbarui ${result.updated?.length || 0} add-on sesuai ketentuan Proposal.`
+      : "Semua add-on standar beserta ketentuannya sudah sinkron di katalog."
   });
 }));
 

@@ -4,6 +4,7 @@ import { Alert, Button, PageHeading, StatusBadge } from "../components/UI";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
 import { MITRA_BUSINESS_TYPE_LABELS } from "../utils/mitraRequirements";
+import { UMY_AREA_PRESETS } from "../utils/geography";
 
 const roleLabels = { ADMIN: "Administrator", MITRA: "Mitra layanan", CUSTOMER: "Customer" };
 
@@ -15,24 +16,40 @@ function profileFields(profile) {
     fields.push(
       { key: "businessName", label: "Nama usaha", required: true, maxLength: 100 },
       { key: "phone", label: "Nomor telepon", type: "tel", maxLength: 30 },
-      { key: "address", label: "Alamat", maxLength: 300 },
+      { key: "address", label: "Alamat basecamp / kos", maxLength: 300 },
       { key: "city", label: "Kota", maxLength: 80 },
       { key: "serviceArea", label: "Area layanan", maxLength: 160 },
+      {
+        key: "areaLabel",
+        label: "Zona / area operasional terdekat",
+        options: UMY_AREA_PRESETS.map((p) => ({ value: p.label, label: `${p.label} (${p.city})` })),
+        helpText: "Dipakai sistem untuk menghitung jarak otomatis dengan Customer terdekat."
+      },
       { key: "gender", label: "Gender untuk preferensi matching", options: [{ value: "MALE", label: "Laki-laki" }, { value: "FEMALE", label: "Perempuan" }], helpText: "Opsional. Hanya digunakan untuk mencocokkan preferensi gender Customer." },
       { key: "description", label: "Deskripsi usaha", maxLength: 1200, multiline: true }
     );
   } else if (profile.role === "CUSTOMER") {
     fields.push(
       { key: "phone", label: "Nomor telepon", type: "tel", maxLength: 30 },
-      { key: "address", label: "Alamat", maxLength: 300 },
-      { key: "city", label: "Kota", maxLength: 80 }
+      { key: "address", label: "Alamat kos / kamar", maxLength: 300 },
+      { key: "city", label: "Kota", maxLength: 80 },
+      {
+        key: "areaLabel",
+        label: "Zona / area kos sekitar kampus",
+        options: UMY_AREA_PRESETS.map((p) => ({ value: p.label, label: `${p.label} (${p.city})` })),
+        helpText: "Menjadi lokasi bawaan saat memesan agar jarak Mitra otomatis menyesuaikan."
+      }
     );
   }
   return fields;
 }
 
 function formValues(profile, fields) {
-  return Object.fromEntries(fields.map(({ key }) => [key, profile[key] ?? ""]));
+  return {
+    ...Object.fromEntries(fields.map(({ key }) => [key, profile[key] ?? ""])),
+    latitude: profile.latitude ?? null,
+    longitude: profile.longitude ?? null
+  };
 }
 
 const emptyPayoutAccount = { bankName: "", accountNumber: "", accountHolder: "" };
@@ -113,7 +130,36 @@ export default function ProfilePage() {
   const [success, setSuccess] = useState("");
 
   const fields = useMemo(() => profile ? profileFields(profile) : [], [profile]);
-  const hasChanges = fields.some(({ key }) => values[key] !== initialValues[key]);
+  const coordsChanged = profile?.role !== "ADMIN" && (
+    values.latitude !== initialValues.latitude || values.longitude !== initialValues.longitude
+  );
+  const hasChanges = fields.some(({ key }) => values[key] !== initialValues[key]) || coordsChanged;
+  const [locating, setLocating] = useState(false);
+
+  const detectGpsLocation = () => {
+    if (!navigator.geolocation) {
+      setError("Browser tidak mendukung deteksi GPS otomatis.");
+      return;
+    }
+    setLocating(true);
+    setError("");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setValues((current) => ({
+          ...current,
+          latitude: Number(position.coords.latitude.toFixed(6)),
+          longitude: Number(position.coords.longitude.toFixed(6))
+        }));
+        setLocating(false);
+        setSuccess("Titik koordinat GPS berhasil terbaca. Klik Simpan Perubahan untuk menyimpan.");
+      },
+      () => {
+        setLocating(false);
+        setError("Izin lokasi ditolak atau GPS tidak tersedia. Pilih Zona / Area terdekat pada daftar.");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const loadProfile = async () => {
     setLoading(true);
@@ -141,7 +187,11 @@ export default function ProfilePage() {
     setSuccess("");
     const changes = Object.fromEntries(fields
       .filter(({ key }) => values[key] !== initialValues[key])
-      .map(({ key }) => [key, values[key].trim()]));
+      .map(({ key }) => [key, String(values[key] ?? "").trim()]));
+    if (coordsChanged && values.latitude != null && values.longitude != null) {
+      changes.latitude = Number(values.latitude);
+      changes.longitude = Number(values.longitude);
+    }
     try {
       const result = await api("/profile", { method: "PATCH", body: changes });
       setProfile(result.profile);
@@ -179,7 +229,7 @@ export default function ProfilePage() {
             <p>{profile.email}</p>
             <span className="role-pill">{roleLabels[profile.role] || profile.role}</span>
             {profile.role === "MITRA" && <div className="profile-business-type"><span>Jenis usaha</span><strong>{MITRA_BUSINESS_TYPE_LABELS[profile.businessType] || "Belum ditentukan"}</strong></div>}
-            <div className="profile-summary-status"><span>Status akun</span><StatusBadge status={profile.status} /></div>
+            <div className="profile-summary-status"><span>Status akun</span><StatusBadge status={profile.status} context="account" /></div>
             <p className="profile-summary-note">Email, peran, dan status akun dikelola secara aman dan tidak dapat diubah dari halaman ini.</p>
           </section>
           <form id="profile-form" className="panel profile-form" onSubmit={save}>
@@ -194,7 +244,15 @@ export default function ProfilePage() {
                   {field.options ? (
                     <select
                       value={values[field.key] || ""}
-                      onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                      onChange={(event) => {
+                        const nextVal = event.target.value;
+                        const preset = field.key === "areaLabel" ? UMY_AREA_PRESETS.find((p) => p.label === nextVal) : null;
+                        setValues((current) => ({
+                          ...current,
+                          [field.key]: nextVal,
+                          ...(preset ? { latitude: preset.latitude, longitude: preset.longitude, city: current.city || preset.city } : {})
+                        }));
+                      }}
                     >
                       <option value="">Belum diisi</option>
                       {field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -224,6 +282,21 @@ export default function ProfilePage() {
               <label className="field-label">Peran
                 <input value={roleLabels[profile.role] || profile.role} readOnly aria-readonly="true" />
               </label>
+              {profile.role !== "ADMIN" && (
+                <div className="field-label profile-field-wide">
+                  <span>Titik koordinat lokasi (perhitungan jarak otomatis)</span>
+                  <div className="geo-coord-bar">
+                    <span className="geo-coord-pill">
+                      {values.latitude != null && values.longitude != null
+                        ? `Koordinat aktif: ${Number(values.latitude).toFixed(4)}, ${Number(values.longitude).toFixed(4)}`
+                        : "Belum ada koordinat GPS — pilih area atau deteksi GPS"}
+                    </span>
+                    <Button type="button" variant="secondary" size="small" onClick={detectGpsLocation} loading={locating} loadingLabel="Mendeteksi...">
+                      Gunakan GPS Saat Ini
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="profile-form-footer">
               <span>Informasi akun tetap terlindungi.</span>

@@ -132,7 +132,17 @@ if (!runIntegration) {
     const catDel = await admin.raw("DELETE", `/services/categories/${catId}`);
     assert.equal(catDel.status, 200);
 
-    // 4. BUG-02: Booking with SEEDED_SERVICE_ID succeeds and computes exact pricing
+    // 3b. Estimate distance automatically + check add-on conditions synced
+    const estRes = await customer.raw("POST", "/bookings/estimate-distance", {
+      customerArea: "Kampus Terpadu UMY / Geblagan",
+      serviceCity: "Bantul",
+      genderPreference: "ANY"
+    });
+    assert.equal(estRes.status, 200);
+    assert.ok(typeof estRes.body.distanceKm === "number");
+    assert.ok(Array.isArray(estRes.body.areas) && estRes.body.areas.length >= 5);
+
+    // 4. BUG-02: Booking with SEEDED_SERVICE_ID succeeds, creates BK code, and computes exact pricing
     const futureDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
     const yyyy = futureDate.getUTCFullYear();
     const mm = String(futureDate.getUTCMonth() + 1).padStart(2, "0");
@@ -160,6 +170,7 @@ if (!runIntegration) {
     });
     assert.equal(bookingRes.status, 201, JSON.stringify(bookingRes.body));
     const bookingId = bookingRes.body.booking.id;
+    assert.match(bookingRes.body.booking.code, /^BK-\d{6}-\d{4}$/);
     assert.equal(bookingRes.body.booking.totalPrice, 89500);
     assert.equal(bookingRes.body.matchingStatus, "OFFERS_SENT");
 
@@ -181,12 +192,21 @@ if (!runIntegration) {
 
     assert.equal((await mitra.raw("PATCH", `/bookings/${bookingId}/mitra-status`, { status: "IN_PROGRESS" })).status, 200);
 
-    // Checklist update
+    // Checklist update (also accepts minor whitespace variations)
     const clRes = await mitra.raw("PATCH", `/bookings/${bookingId}/checklist`, {
-      items: [{ item: "Buang sampah", completed: true }]
+      items: [{ item: "  Buang sampah  ", completed: true }]
     });
     assert.equal(clRes.status, 200);
     assert.equal(clRes.body.booking.checklistProgress[0].completed, true);
+
+    // On-site measurement check (Layar 6): within 1 m² delta produces no additional charge
+    const onsiteRes = await mitra.raw("PATCH", `/bookings/${bookingId}/onsite-check`, {
+      roomLength: 3,
+      roomWidth: 4,
+      note: "Ukuran kamar sesuai pesanan awal."
+    });
+    assert.equal(onsiteRes.status, 200);
+    assert.equal(onsiteRes.body.booking.onSiteVerified, true);
 
     // AFTER photo required before AWAITING_CONFIRMATION
     assert.equal((await mitra.raw("PATCH", `/bookings/${bookingId}/mitra-status`, { status: "AWAITING_CONFIRMATION" })).status, 400);
@@ -218,7 +238,16 @@ if (!runIntegration) {
 
     const pfRes = await admin.raw("GET", "/admin/protection-fund");
     assert.equal(pfRes.status, 200);
-    assert.equal(pfRes.body.policy.isEnabled, false);
+    assert.equal(pfRes.body.policy.isEnabled, true);
+    assert.equal(pfRes.body.policy.contributionPerOrder, 1000);
+    assert.equal(pfRes.body.policy.maxCompensation, 500000);
+    assert.ok(pfRes.body.totals.CONTRIBUTION >= 1000, "Completion must record Rp1.000 Dana Proteksi contribution");
+
+    // Two-way rating: Mitra rates Customer (rating < 3 requires comment >= 5 chars)
+    const badCustRev = await mitra.raw("POST", `/bookings/${bookingId}/customer-review`, { rating: 2, comment: "" });
+    assert.equal(badCustRev.status, 400);
+    const okCustRev = await mitra.raw("POST", `/bookings/${bookingId}/customer-review`, { rating: 5, comment: "Kamar rapi dan ramah." });
+    assert.equal(okCustRev.status, 201);
 
     // 7. Claims + Customer Notification + Appeal + Concurrency
     const [c1, c2] = await Promise.all([
@@ -227,14 +256,17 @@ if (!runIntegration) {
     ]);
     assert.equal([c1.status, c2.status].sort().join(","), "201,409");
     const claimId = c1.status === 201 ? c1.body.claim.id : c2.body.claim.id;
+    const claimCode = c1.status === 201 ? c1.body.claim.code : c2.body.claim.code;
+    assert.match(claimCode, /^GR-\d{6}-\d{4}$/);
 
-    const notifsBefore = (await customer.raw("GET", "/notifications")).body.notifications.length;
+    const beforeNotifIds = new Set((await customer.raw("GET", "/notifications")).body.notifications.map((n) => n.id));
     assert.equal((await admin.raw("PATCH", `/admin/claims/${claimId}/decision`, {
       decision: "RESOLVE",
       resolution: "Diselesaikan dengan penjadwalan ulang."
     })).status, 200);
-    const notifsAfter = (await customer.raw("GET", "/notifications")).body.notifications.length;
-    assert.ok(notifsAfter > notifsBefore, "Customer must receive notification on claim decision");
+    const afterNotifs = (await customer.raw("GET", "/notifications")).body.notifications;
+    const newClaimNotif = afterNotifs.find((n) => !beforeNotifIds.has(n.id) && /klaim/i.test(`${n.title} ${n.message}`));
+    assert.ok(newClaimNotif, "Customer must receive notification on claim decision");
 
     const appealRes = await customer.raw("POST", `/bookings/${bookingId}/claims/${claimId}/appeal`, {
       reason: "Masih terdapat noda yang belum dibersihkan."

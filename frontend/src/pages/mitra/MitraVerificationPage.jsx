@@ -165,9 +165,9 @@ export default function MitraVerificationPage() {
   return (
     <main className="verification-page">
       <header className="verification-heading">
-        <div><div className="eyebrow">VERIFIKASI MITRA</div><h1>Status pendaftaran</h1><p>Jenis usaha: <strong>{MITRA_BUSINESS_TYPE_LABELS[verification.businessType] || "Belum ditentukan"}</strong>. Lengkapi dokumen pendaftaran dari ponsel Anda.</p></div>
+        <div><div className="eyebrow">VERIFIKASI MITRA</div><h1>Status pendaftaran</h1><p>Jenis usaha: <strong>{MITRA_BUSINESS_TYPE_LABELS[verification.businessType] || "Belum ditentukan"}</strong>. Lengkapi informasi usaha dan lima dokumen wajib agar Admin dapat menyetujui pendaftaran Anda.</p></div>
         <div className="form-actions" style={{ alignItems: "center" }}>
-          <StatusBadge status={verification.status} label={verificationStatusLabels[verification.status]} />
+          <StatusBadge status={verification.status} context="verification" label={verificationStatusLabels[verification.status]} />
           <Button variant="danger-outline" size="small" onClick={() => setLogoutConfirmOpen(true)} disabled={loggingOut}>Keluar</Button>
         </div>
       </header>
@@ -180,15 +180,12 @@ export default function MitraVerificationPage() {
         {verification.status === "APPROVED" && <Button onClick={continueToDashboard}>Buka Dashboard Mitra</Button>}
       </section>
 
-      <div className="verification-grid">
-        <section className="panel verification-panel">
-          <div className="verification-section-heading"><div><h2>Informasi Mitra</h2><p>{verification.businessName}</p></div><Link className="button button-secondary button-small" to="/profile">Perbaiki Profil</Link></div>
-          <div className="verification-profile-progress"><strong>{completeCount}/{profileFields.length} informasi terisi</strong><span>Informasi profil membantu Admin meninjau pendaftaran.</span></div>
-          <dl className="verification-profile-list">{profileFields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Belum diisi"}</dd></div>)}</dl>
-          <p className="verification-date">Terdaftar {formatDate(verification.submittedAt, true)}</p>
-        </section>
-
-      </div>
+      <section className="panel verification-panel verification-full-card">
+        <div className="verification-section-heading"><div><h2>Informasi Mitra</h2><p>{verification.businessName}</p></div><Link className="button button-secondary button-small" to="/profile">Perbaiki Profil</Link></div>
+        <div className="verification-profile-progress"><strong>{completeCount}/{profileFields.length} informasi terisi</strong><span>Informasi profil membantu Admin meninjau pendaftaran.</span></div>
+        <dl className="verification-profile-list">{profileFields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Belum diisi"}</dd></div>)}</dl>
+        <p className="verification-date">Terdaftar {formatDate(verification.submittedAt, true)}</p>
+      </section>
 
       <section className="panel verification-required-documents" aria-labelledby="required-documents-heading">
         <div className="verification-section-heading">

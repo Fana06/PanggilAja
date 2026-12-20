@@ -11,7 +11,23 @@ export default function AdminOperationsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [reason, setReason] = useState({});
+  const [pfForm, setPfForm] = useState({ type: "ADJUSTMENT", amount: "1000000", description: "Setoran modal awal Dana Proteksi Proposal" });
+  const [pfBusy, setPfBusy] = useState(false);
   const { feedback, success, error, clearFeedback } = useFeedback();
+
+  const submitProtectionAdjust = async (event) => {
+    event.preventDefault();
+    setPfBusy(true); clearFeedback();
+    try {
+      const result = await api("/admin/protection-fund/adjust", {
+        method: "POST",
+        body: { type: pfForm.type, amount: Number(pfForm.amount), description: pfForm.description }
+      });
+      success(result.message);
+      await load("protection");
+    } catch (err) { error(err.message); }
+    finally { setPfBusy(false); }
+  };
 
   const load = async (activeTab = tab) => {
     setLoading(true); clearFeedback();
@@ -70,33 +86,56 @@ export default function AdminOperationsPage() {
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <h2>Kebijakan & Saldo Dana Proteksi</h2>
-              <p>{protectionData?.policy?.notes || "Pencatatan Dana Proteksi terkait booking dan klaim."}</p>
+              <h2>Kebijakan &amp; Saldo Dana Proteksi</h2>
+              <p>{protectionData?.policy?.notes || "Proteksi Dasar gratis per pesanan (Proposal Week 14): Rp1.000/pesanan, batas Rp500.000/kejadian."}</p>
             </div>
             <StatusBadge
               status={protectionData?.policy?.isEnabled ? "ACTIVE" : "PENDING"}
-              label={protectionData?.policy?.isEnabled ? "Aktif" : "Menunggu Kebijakan Bisnis"}
+              context="account"
+              label={protectionData?.policy?.isEnabled ? "Aktif · Proteksi Dasar" : "Menunggu Kebijakan"}
             />
           </div>
+          {protectionData?.monthlyStats?.monthlyOverLimitAlert && (
+            <Alert type="warning">Peringatan batas waspada: Klaim kompensasi melebihi Rp500.000/bulan selama 2 bulan berturut-turut. Pertimbangkan menaikkan setoran menjadi Rp1.500/pesanan.</Alert>
+          )}
           <div className="service-card-summary">
             <span>Akumulasi saldo: <strong>{formatCurrency(protectionData?.balance || 0)}</strong></span>
-            <span>Kontribusi: <strong>{formatCurrency(protectionData?.totals?.CONTRIBUTION || 0)}</strong></span>
-            <span>Kompensasi: <strong>{formatCurrency(Math.abs(protectionData?.totals?.COMPENSATION || 0))}</strong></span>
-            <span>Tarif kontribusi: <strong>{((protectionData?.policy?.contributionRate || 0) * 100).toFixed(2)}%</strong></span>
+            <span>Kontribusi masuk: <strong>{formatCurrency(protectionData?.totals?.CONTRIBUTION || 0)}</strong></span>
+            <span>Kompensasi keluar: <strong>{formatCurrency(Math.abs(protectionData?.totals?.COMPENSATION || 0))}</strong></span>
+            <span>Iuran per pesanan: <strong>{formatCurrency(protectionData?.policy?.contributionPerOrder ?? 1000)}</strong></span>
+            <span>Batas ganti rugi: <strong>{formatCurrency(protectionData?.policy?.maxCompensation ?? 500000)} / kejadian</strong></span>
           </div>
+          <form className="form-stack admin-pf-adjust" onSubmit={submitProtectionAdjust}>
+            <strong>Catat Modal Awal / Penyesuaian / Kompensasi Klaim</strong>
+            <div className="form-grid-three">
+              <label className="field-label">Jenis mutasi
+                <select value={pfForm.type} onChange={(e) => setPfForm((c) => ({ ...c, type: e.target.value }))}>
+                  <option value="ADJUSTMENT">Penyesuaian / Top-up Modal (+)</option>
+                  <option value="COMPENSATION">Kompensasi Klaim (−, maks Rp500rb)</option>
+                </select>
+              </label>
+              <label className="field-label">Nominal (Rp)
+                <input type="number" min="1000" max="50000000" value={pfForm.amount} onChange={(e) => setPfForm((c) => ({ ...c, amount: e.target.value }))} required />
+              </label>
+              <label className="field-label">Keterangan
+                <input minLength={5} maxLength={300} value={pfForm.description} onChange={(e) => setPfForm((c) => ({ ...c, description: e.target.value }))} required />
+              </label>
+            </div>
+            <div className="form-actions"><Button type="submit" size="small" loading={pfBusy}>Catat Mutasi Dana Proteksi</Button></div>
+          </form>
         </section>
         <section className="panel">
-          <div className="panel-heading"><div><h2>Riwayat Transaksi Dana Proteksi</h2><p>Jejak mutasi dana terkait booking dan klaim.</p></div></div>
+          <div className="panel-heading"><div><h2>Riwayat Transaksi Dana Proteksi</h2><p>Jejak mutasi dana terkait booking selesai dan klaim.</p></div></div>
           <Table
             columns={[
               { key: "createdAt", label: "Tanggal", render: (row) => formatDate(row.createdAt, true) },
               { key: "type", label: "Jenis", render: (row) => protectionTypeLabels[row.type] || row.type },
-              { key: "ref", label: "Referensi", render: (row) => row.claim?.code || (row.booking ? `#${row.booking.id.slice(0, 8).toUpperCase()}` : "-") },
+              { key: "ref", label: "Referensi", render: (row) => row.claim?.code || row.booking?.code || (row.booking ? `#${row.booking.id.slice(0, 8).toUpperCase()}` : "Modal/Penyesuaian") },
               { key: "desc", label: "Keterangan", render: (row) => row.description },
               { key: "amount", label: "Nominal", render: (row) => <strong>{formatCurrency(row.amount)}</strong> }
             ]}
             rows={protectionData?.ledger || []}
-            empty="Belum ada transaksi Dana Proteksi. Pengumpulan dana dinonaktifkan hingga kebijakan persentase dan batas kompensasi ditetapkan pemilik produk."
+            empty="Belum ada mutasi Dana Proteksi. Saldo modal awal atau kontribusi pesanan selesai Rp1.000 akan muncul di sini."
           />
         </section>
       </div>
@@ -123,11 +162,12 @@ export default function AdminOperationsPage() {
             </>}
           </>}
           {tab === "withdrawals" && <>
-            <div className="booking-card-heading"><div><h2>{item.mitra?.mitraProfile?.businessName || item.mitra?.name}</h2><p>{item.mitra?.email}</p></div><StatusBadge status={item.status} label={{ PENDING: "Menunggu transfer", PAID: "Dibayar" }[item.status]} /></div>
+            <div className="booking-card-heading"><div><h2>{item.code ? `${item.code} · ` : ""}{item.mitra?.mitraProfile?.businessName || item.mitra?.name}</h2><p>{item.mitra?.email}</p></div><StatusBadge status={item.status} context="withdrawal" label={{ PENDING: "Menunggu transfer", PAID: "Dibayar" }[item.status]} /></div>
             {(() => {
               const account = item.bankName ? item : item.mitra?.payoutAccount;
               return <div className="booking-detail-grid">
-                <div><small>Jumlah</small><strong>{formatCurrency(item.amount)}</strong></div>
+                <div><small>Nominal diajukan</small><strong>{formatCurrency(item.amount)}</strong></div>
+                <div><small>Biaya BI-FAST &amp; Bersih</small><strong>{item.transferFee > 0 ? `Potongan ${formatCurrency(item.transferFee)} → Bersih ${formatCurrency(item.netAmount)}` : `Gratis kuota → ${formatCurrency(item.netAmount || item.amount)}`}</strong></div>
                 <div><small>Diajukan</small><strong>{formatDate(item.createdAt, true)}</strong></div>
                 <div><small>Bank / e-wallet</small><strong>{account?.bankName || "Belum diisi Mitra"}</strong></div>
                 <div><small>No. rekening</small><strong>{account?.accountNumber || "-"}</strong></div>

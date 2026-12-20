@@ -25,7 +25,10 @@ export const bookingInput = z.object({
   scheduledAt: z.string().datetime({ offset: true, message: "Tanggal dan jam pemesanan tidak valid." }),
   roomLength: z.number({ message: "Panjang kamar wajib diisi." }).min(1, "Panjang kamar minimal 1 meter.").max(100, "Panjang kamar maksimal 100 meter."),
   roomWidth: z.number({ message: "Lebar kamar wajib diisi." }).min(1, "Lebar kamar minimal 1 meter.").max(100, "Lebar kamar maksimal 100 meter."),
-  transportationDistance: z.number({ message: "Jarak transportasi wajib diisi." }).min(0, "Jarak transportasi tidak boleh negatif.").max(1000, "Jarak transportasi maksimal 1000 km."),
+  transportationDistance: z.number({ message: "Jarak transportasi wajib berupa angka." }).min(0, "Jarak transportasi tidak boleh negatif.").max(1000, "Jarak transportasi maksimal 1000 km.").optional(),
+  customerLat: z.number().min(-90).max(90).optional().nullable(),
+  customerLng: z.number().min(-180).max(180).optional().nullable(),
+  customerArea: z.string().trim().max(80).optional().nullable(),
   genderPreference: z.enum(["ANY", "MALE", "FEMALE"], { message: "Pilih preferensi gender Mitra." }),
   photoPermission: z.boolean({ message: "Pilih izin pengambilan foto." }),
   approved: z.literal(true, { message: "Setujui rincian biaya sebelum membuat pesanan." }),
@@ -36,7 +39,17 @@ export const bookingInput = z.object({
     (addons) => new Set(addons.map((addon) => addon.key)).size === addons.length,
     "Add-on tidak boleh dipilih lebih dari satu kali."
   )
-}).strict();
+}).strict().superRefine((data, context) => {
+  const hasCoords = Number.isFinite(data.customerLat) && Number.isFinite(data.customerLng)
+    && (data.customerLat !== 0 || data.customerLng !== 0);
+  if (data.transportationDistance === undefined && !hasCoords && !data.customerArea) {
+    context.addIssue({
+      code: "custom",
+      path: ["transportationDistance"],
+      message: "Pilih titik lokasi/area kos atau isi estimasi jarak transportasi."
+    });
+  }
+});
 
 /**
  * Mengembalikan pesan error bila jadwal tidak boleh dipesan, atau null bila valid.

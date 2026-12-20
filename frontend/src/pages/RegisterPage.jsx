@@ -175,8 +175,14 @@ export default function RegisterPage() {
               <label className="field-label">Nomor HP<input type="tel" value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="08xxxxxxxxxx" required maxLength={30} pattern="\+?[0-9][0-9\s().-]{5,29}" title="Masukkan nomor telepon yang valid." /></label>
             </div>
             <label className="field-label">Kota / domisili<input value={form.city} onChange={(e) => update("city", e.target.value)} placeholder="Contoh: Yogyakarta" required minLength={2} maxLength={80} /></label>
-            <label className="field-label">Password<PasswordField autoComplete="new-password" value={form.password} onChange={(e) => update("password", e.target.value)} placeholder="Minimal 8 karakter" required /></label>
-            <label className="field-label">Konfirmasi Password<PasswordField autoComplete="new-password" value={form.passwordConfirm} onChange={(e) => update("passwordConfirm", e.target.value)} placeholder="Ulangi password" required aria-invalid={passwordMismatch} aria-describedby={passwordMismatch ? "password-confirm-error" : undefined} /></label>
+            <div className="field-label">
+              <label htmlFor="register-password">Password</label>
+              <PasswordField id="register-password" autoComplete="new-password" value={form.password} onChange={(e) => update("password", e.target.value)} placeholder="Minimal 8 karakter" required />
+            </div>
+            <div className="field-label">
+              <label htmlFor="register-password-confirm">Konfirmasi Password</label>
+              <PasswordField id="register-password-confirm" autoComplete="new-password" value={form.passwordConfirm} onChange={(e) => update("passwordConfirm", e.target.value)} placeholder="Ulangi password" required aria-invalid={passwordMismatch} aria-describedby={passwordMismatch ? "password-confirm-error" : undefined} />
+            </div>
             {passwordMismatch && <p className="field-error" id="password-confirm-error" role="alert">Konfirmasi password tidak cocok.</p>}
             {role === "MITRA" && <div className="inline-note"><span><Icon name="shield" size={16} /></span> Mitra menawarkan layanan kebersihan dan akunnya akan ditinjau admin sebelum digunakan.</div>}
             <button type="submit" className="button button-primary button-full button-pill" disabled={submitting || !valid}><span>{submitting ? "Mendaftarkan..." : "Buat akun"}</span><Icon name="arrowRight" size={17} /></button>

@@ -5,6 +5,7 @@ import { authenticate } from "../middleware/auth.js";
 import { asyncHandler } from "../utils/http.js";
 import { writeAudit } from "../utils/audit.js";
 import { validateScheduleUpdateConflict } from "../utils/bookingMatching.js";
+import { findPresetByArea, resolveLocationPoint, UMY_AREA_PRESETS } from "../utils/geography.js";
 
 const router = Router();
 router.use(authenticate);
@@ -42,13 +43,21 @@ const workScheduleSchema = z.object({
   workEndHour: z.coerce.number().int().min(7).max(18, "Jam selesai maksimal 18.00 WIB.").optional()
 }).strict();
 
+const optionalCoord = (min, max) => z.preprocess(
+  (value) => (value === "" || value === undefined ? undefined : value),
+  z.coerce.number().min(min).max(max).nullable().optional()
+);
+
 const profileSchemas = {
   ADMIN: partialProfile(z.object({ name: nameField }).strict()),
   CUSTOMER: partialProfile(z.object({
     name: nameField,
     phone: optionalPhone,
     address: optionalText(300),
-    city: optionalText(80)
+    city: optionalText(80),
+    areaLabel: optionalText(80),
+    latitude: optionalCoord(-90, 90),
+    longitude: optionalCoord(-180, 180)
   }).strict()),
   MITRA: partialProfile(z.object({
     name: nameField,
@@ -58,6 +67,9 @@ const profileSchemas = {
     address: optionalText(300),
     city: optionalText(80),
     serviceArea: optionalText(160),
+    areaLabel: optionalText(80),
+    latitude: optionalCoord(-90, 90),
+    longitude: optionalCoord(-180, 180),
     gender: optionalGender,
     isAvailable: z.boolean().optional(),
     workDays: workScheduleSchema.shape.workDays,
@@ -67,11 +79,11 @@ const profileSchemas = {
 };
 
 const profileInclude = {
-  customerProfile: { select: { phone: true, address: true, city: true } },
+  customerProfile: { select: { phone: true, address: true, city: true, areaLabel: true, latitude: true, longitude: true } },
   mitraProfile: {
     select: {
       businessName: true, businessType: true, description: true, phone: true, address: true,
-      city: true, serviceArea: true, gender: true,
+      city: true, serviceArea: true, areaLabel: true, latitude: true, longitude: true, gender: true,
       isAvailable: true, workDays: true, workStartHour: true, workEndHour: true
     }
   }
@@ -85,8 +97,13 @@ function serializeProfile(user) {
   return { id, name, email, role, status, createdAt, ...(details || {}) };
 }
 
+router.get("/areas", (req, res) => {
+  res.json({ areas: UMY_AREA_PRESETS });
+});
+
 router.get("/", asyncHandler(async (req, res) => {
-  const profile = serializeProfile(req.user);
+  const fresh = await prisma.user.findUnique({ where: { id: req.user.id }, include: profileInclude });
+  const profile = serializeProfile(fresh || req.user);
   res.json({ profile });
 }));
 
@@ -106,6 +123,23 @@ router.patch("/", asyncHandler(async (req, res) => {
   for (const [key, value] of Object.entries(input)) {
     if (key === "name") userData.name = value;
     else profileData[key] = value;
+  }
+  if (req.user.role !== "ADMIN" && profileData.areaLabel && profileData.latitude === undefined && profileData.longitude === undefined) {
+    const preset = findPresetByArea(profileData.areaLabel);
+    if (preset) {
+      profileData.latitude = preset.latitude;
+      profileData.longitude = preset.longitude;
+      if (!profileData.city) profileData.city = preset.city;
+    }
+  } else if (req.user.role !== "ADMIN" && profileData.city && profileData.latitude === undefined && profileData.longitude === undefined) {
+    const existingProfile = req.user.role === "MITRA" ? req.user.mitraProfile : req.user.customerProfile;
+    if (existingProfile?.latitude == null || existingProfile?.longitude == null) {
+      const point = resolveLocationPoint({ city: profileData.city, areaLabel: profileData.areaLabel });
+      if (point) {
+        profileData.latitude = point.latitude;
+        profileData.longitude = point.longitude;
+      }
+    }
   }
 
   if (req.user.role === "MITRA") {
