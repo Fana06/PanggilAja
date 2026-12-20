@@ -27,6 +27,20 @@ export function calculateMitraEarnings(booking) {
   return { amount: Math.round(raw * 100) / 100, usedFallback: !hasBreakdown };
 }
 
+/** Platform commission: 30% of service + add-on fees (0% of transportation fee). */
+export function calculatePlatformCommission(booking) {
+  const breakdown = booking?.priceBreakdown && typeof booking.priceBreakdown === "object" ? booking.priceBreakdown : null;
+  const baseCleaningFee = toAmount(breakdown?.baseCleaningFee);
+  const addonFee = toAmount(breakdown?.addonFee);
+  const transportationFee = toAmount(breakdown?.transportationFee);
+  const hasBreakdown = baseCleaningFee + addonFee + transportationFee > 0;
+  const platformShare = 1 - MITRA_SERVICE_SHARE;
+  const raw = hasBreakdown
+    ? (baseCleaningFee + addonFee) * platformShare
+    : toAmount(booking?.totalPrice) * platformShare;
+  return Math.round(raw * 100) / 100;
+}
+
 /** Start of the current calendar day in Asia/Jakarta (WIB, UTC+7), as a UTC Date. */
 export function jakartaDayStart(now = new Date()) {
   const shifted = now.getTime() + JAKARTA_OFFSET_MS;

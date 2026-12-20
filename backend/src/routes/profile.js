@@ -4,6 +4,7 @@ import { prisma } from "../config/prisma.js";
 import { authenticate } from "../middleware/auth.js";
 import { asyncHandler } from "../utils/http.js";
 import { writeAudit } from "../utils/audit.js";
+import { validateScheduleUpdateConflict } from "../utils/bookingMatching.js";
 
 const router = Router();
 router.use(authenticate);
@@ -32,6 +33,15 @@ const partialProfile = (schema) => schema.partial().refine(
   (input) => Object.keys(input).length > 0,
   "Tambahkan perubahan sebelum menyimpan profil."
 );
+const workScheduleSchema = z.object({
+  isAvailable: z.boolean().optional(),
+  workDays: z.array(z.coerce.number().int().min(0).max(6)).min(1, "Pilih minimal satu hari kerja.").max(7)
+    .transform((days) => [...new Set(days)].sort((a, b) => a - b))
+    .optional(),
+  workStartHour: z.coerce.number().int().min(7, "Jam mulai minimal 07.00 WIB.").max(18).optional(),
+  workEndHour: z.coerce.number().int().min(7).max(18, "Jam selesai maksimal 18.00 WIB.").optional()
+}).strict();
+
 const profileSchemas = {
   ADMIN: partialProfile(z.object({ name: nameField }).strict()),
   CUSTOMER: partialProfile(z.object({
@@ -48,13 +58,23 @@ const profileSchemas = {
     address: optionalText(300),
     city: optionalText(80),
     serviceArea: optionalText(160),
-    gender: optionalGender
+    gender: optionalGender,
+    isAvailable: z.boolean().optional(),
+    workDays: workScheduleSchema.shape.workDays,
+    workStartHour: workScheduleSchema.shape.workStartHour,
+    workEndHour: workScheduleSchema.shape.workEndHour
   }).strict())
 };
 
 const profileInclude = {
   customerProfile: { select: { phone: true, address: true, city: true } },
-  mitraProfile: { select: { businessName: true, businessType: true, description: true, phone: true, address: true, city: true, serviceArea: true, gender: true } }
+  mitraProfile: {
+    select: {
+      businessName: true, businessType: true, description: true, phone: true, address: true,
+      city: true, serviceArea: true, gender: true,
+      isAvailable: true, workDays: true, workStartHour: true, workEndHour: true
+    }
+  }
 };
 
 function serializeProfile(user) {
@@ -88,6 +108,35 @@ router.patch("/", asyncHandler(async (req, res) => {
     else profileData[key] = value;
   }
 
+  if (req.user.role === "MITRA") {
+    const nextStart = profileData.workStartHour ?? req.user.mitraProfile.workStartHour ?? 7;
+    const nextEnd = profileData.workEndHour ?? req.user.mitraProfile.workEndHour ?? 18;
+    const nextDays = profileData.workDays ?? req.user.mitraProfile.workDays ?? [0, 1, 2, 3, 4, 5, 6];
+    if (nextStart > nextEnd) {
+      return res.status(400).json({ message: "Jam mulai kerja tidak boleh melebihi jam selesai." });
+    }
+    if ("workDays" in profileData || "workStartHour" in profileData || "workEndHour" in profileData) {
+      const futureBookings = await prisma.booking.findMany({
+        where: {
+          mitraId: req.user.id,
+          status: { in: ["ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION"] },
+          scheduledAt: { gt: new Date() }
+        },
+        select: { id: true, scheduledAt: true }
+      });
+      const conflicts = validateScheduleUpdateConflict(futureBookings, {
+        workDays: nextDays,
+        workStartHour: nextStart,
+        workEndHour: nextEnd
+      });
+      if (conflicts.length > 0) {
+        return res.status(409).json({
+          message: `Jadwal kerja baru bertabrakan dengan ${conflicts.length} pesanan aktif yang sudah diterima.`
+        });
+      }
+    }
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
     if (Object.keys(userData).length > 0) {
       await tx.user.update({ where: { id: req.user.id }, data: userData });
@@ -103,8 +152,54 @@ router.patch("/", asyncHandler(async (req, res) => {
       include: profileInclude
     });
   });
+  if (req.user.role === "MITRA" && ("isAvailable" in profileData || "workDays" in profileData || "workStartHour" in profileData || "workEndHour" in profileData)) {
+    await writeAudit({ actorId: req.user.id, action: "MITRA_SCHEDULE_UPDATED", entityType: "MitraProfile", entityId: req.user.mitraProfile.id });
+  }
 
   res.json({ profile: serializeProfile(updated), message: "Profil berhasil diperbarui." });
+}));
+
+router.patch("/schedule", asyncHandler(async (req, res) => {
+  if (req.user.role !== "MITRA") return res.status(403).json({ message: "Pengaturan jadwal kerja hanya tersedia untuk Mitra." });
+  if (!req.user.mitraProfile) return res.status(409).json({ message: "Data profil mitra tidak tersedia." });
+  const input = workScheduleSchema.refine(
+    (data) => Object.keys(data).length > 0,
+    "Tambahkan perubahan jadwal sebelum menyimpan."
+  ).parse(req.body);
+
+  const nextStart = input.workStartHour ?? req.user.mitraProfile.workStartHour ?? 7;
+  const nextEnd = input.workEndHour ?? req.user.mitraProfile.workEndHour ?? 18;
+  const nextDays = input.workDays ?? req.user.mitraProfile.workDays ?? [0, 1, 2, 3, 4, 5, 6];
+  if (nextStart > nextEnd) {
+    return res.status(400).json({ message: "Jam mulai kerja tidak boleh melebihi jam selesai." });
+  }
+  if ("workDays" in input || "workStartHour" in input || "workEndHour" in input) {
+    const futureBookings = await prisma.booking.findMany({
+      where: {
+        mitraId: req.user.id,
+        status: { in: ["ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION"] },
+        scheduledAt: { gt: new Date() }
+      },
+      select: { id: true, scheduledAt: true }
+    });
+    const conflicts = validateScheduleUpdateConflict(futureBookings, {
+      workDays: nextDays,
+      workStartHour: nextStart,
+      workEndHour: nextEnd
+    });
+    if (conflicts.length > 0) {
+      return res.status(409).json({
+        message: `Jadwal kerja baru bertabrakan dengan ${conflicts.length} pesanan aktif yang sudah diterima.`
+      });
+    }
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.mitraProfile.update({ where: { userId: req.user.id }, data: input });
+    return tx.user.findUnique({ where: { id: req.user.id }, include: profileInclude });
+  });
+  await writeAudit({ actorId: req.user.id, action: "MITRA_SCHEDULE_UPDATED", entityType: "MitraProfile", entityId: req.user.mitraProfile.id });
+  res.json({ profile: serializeProfile(updated), message: "Jadwal kerja dan ketersediaan berhasil diperbarui." });
 }));
 
 const payoutAccountSchema = z.object({

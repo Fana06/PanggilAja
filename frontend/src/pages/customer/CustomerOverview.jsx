@@ -66,14 +66,14 @@ export default function CustomerOverview() {
   const { feedback, error, clearFeedback } = useFeedback();
   const firstName = user?.name?.trim().split(/\s+/)[0] || "";
 
-  const loadDashboard = async (signal) => {
+  const loadDashboard = async (isCancelled = () => false) => {
     setLoading(true);
     clearFeedback();
     const [summaryResult, serviceResult] = await Promise.allSettled([
-      api("/dashboard/summary", { signal }),
-      api("/services", { signal })
+      api("/dashboard/summary"),
+      api("/services")
     ]);
-    if (signal?.aborted) return;
+    if (isCancelled()) return;
 
     const errors = [];
     if (summaryResult.status === "fulfilled") setStats(summaryResult.value.summary);
@@ -95,9 +95,9 @@ export default function CustomerOverview() {
   };
 
   useEffect(() => {
-    const controller = new AbortController();
-    loadDashboard(controller.signal);
-    return () => controller.abort();
+    let cancelled = false;
+    loadDashboard(() => cancelled);
+    return () => { cancelled = true; };
   }, []);
 
   // Tautan "Pesan layanan" dari menu mengarah ke #katalog-layanan.

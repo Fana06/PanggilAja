@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
 import { BrandMark, Icon } from "../components/Icons";
 import { Button, ConfirmDialog } from "../components/UI";
+import ErrorBoundary from "../components/ErrorBoundary";
 import { CUSTOMER_SUMMARY_EVENT } from "../hooks/useModalBehavior";
 
 const customerShortcuts = [
@@ -21,6 +22,7 @@ const menus = {
     { label: "Pengguna", to: "/admin/users", icon: "users" },
     { label: "Semua Pesanan", to: "/admin/bookings", icon: "calendar" },
     { label: "Pembayaran & Klaim", to: "/admin/operations", icon: "shield" },
+    { label: "Wallet Mitra", to: "/admin/wallets", icon: "wallet" },
     { label: "Log Audit", to: "/admin/audit-logs", icon: "file" }
   ],
   MITRA: [
@@ -53,6 +55,7 @@ export default function DashboardLayout() {
   const [notificationError, setNotificationError] = useState("");
   const [busyNotificationId, setBusyNotificationId] = useState(null);
   const [customerSummary, setCustomerSummary] = useState(null);
+  const notificationWrapRef = useRef(null);
   const isCustomer = user.role === "CUSTOMER";
 
   const isRestrictedMitra = user.role === "MITRA"
@@ -71,6 +74,12 @@ export default function DashboardLayout() {
     setMobileOpen(false);
     setNotificationOpen(false);
   }, [location.pathname, location.search, location.hash]);
+
+  useEffect(() => {
+    const closeNotifications = () => setNotificationOpen(false);
+    window.addEventListener("panggilaja:modal-open", closeNotifications);
+    return () => window.removeEventListener("panggilaja:modal-open", closeNotifications);
+  }, []);
 
   // Ringkasan pesanan customer untuk pintasan "perlu tindakan" di menu.
   useEffect(() => {
@@ -99,6 +108,25 @@ export default function DashboardLayout() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mobileOpen]);
+
+  // Escape, klik di luar panel, atau terbukanya modal menutup dropdown notifikasi.
+  useEffect(() => {
+    if (!notificationOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setNotificationOpen(false);
+    };
+    const onPointerDown = (event) => {
+      if (notificationWrapRef.current && !notificationWrapRef.current.contains(event.target)) {
+        setNotificationOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [notificationOpen]);
 
   const customerActionCount = customerSummary
     ? (customerSummary.needsPayment || 0) + (customerSummary.awaitingConfirmation || 0) + (customerSummary.needsReview || 0)
@@ -232,7 +260,7 @@ export default function DashboardLayout() {
           </div>
           <div className="topbar-actions">
             <div className="topbar-date">Layanan kebersihan on-demand</div>
-            {!isRestrictedMitra && <div className="notification-wrap">
+            {!isRestrictedMitra && <div className="notification-wrap" ref={notificationWrapRef}>
               <button
                 className="icon-button notification-button"
                 onClick={() => setNotificationOpen((open) => !open)}
@@ -257,7 +285,7 @@ export default function DashboardLayout() {
             </div>}
           </div>
         </header>
-        <div className="page-content"><Outlet /></div>
+        <div className="page-content"><ErrorBoundary><Outlet /></ErrorBoundary></div>
         <footer className="app-footer"><span>© 2026 PanggilAja Prototype</span><span>Layanan kebersihan on-demand untuk rumah dan kantor</span></footer>
       </main>
       {user.role === "CUSTOMER" && <nav className="role-bottom-nav customer-bottom-nav" aria-label="Navigasi customer">

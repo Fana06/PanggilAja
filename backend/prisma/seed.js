@@ -3,6 +3,7 @@ import argon2 from "argon2";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { createOnly, seedBlockedReason } from "../src/utils/seedGuard.js";
+import { DEFAULT_CLEANING_ADDONS, SEEDED_SERVICE_ID } from "../src/utils/defaultAddons.js";
 
 const blockedReason = seedBlockedReason();
 if (blockedReason) {
@@ -86,10 +87,10 @@ async function main() {
   });
 
   await prisma.service.upsert({
-    where: { id: "00000000-0000-0000-0000-000000000001" },
+    where: { id: SEEDED_SERVICE_ID },
     update: createOnly,
     create: {
-      id: "00000000-0000-0000-0000-000000000001",
+      id: SEEDED_SERVICE_ID,
       title: "Bersih Kamar Kos",
       description: "Pembersihan kamar kos meliputi membuang sampah, merapikan tempat tidur dan meja, mengelap debu, menyapu, dan mengepel.",
       scope: "Kamar kos, kamar tidur, permukaan terlihat, lantai, dan barang yang tidak sensitif.",
@@ -104,15 +105,21 @@ async function main() {
     }
   });
 
-  const addons = [
-    { key: "bathroom", name: "Bersih kamar mandi dalam", description: "Pembersihan kamar mandi dalam.", unitQuantity: 1, unitPrice: "15000", additionalQuantity: 0, additionalPrice: "0" },
-    { key: "clothes", name: "Lipat atau rapikan baju", description: "Lipat atau rapikan pakaian.", unitQuantity: 15, unitPrice: "10000", additionalQuantity: 10, additionalPrice: "5000" },
-    { key: "dishes", name: "Cuci piring dan gelas", description: "Cuci piring dan gelas yang tersedia.", unitQuantity: 10, unitPrice: "5000", additionalQuantity: 10, additionalPrice: "3000" },
-    { key: "bedding", name: "Ganti sprei", description: "Ganti satu set sprei.", unitQuantity: 1, unitPrice: "5000", additionalQuantity: 0, additionalPrice: "0" }
-  ];
-  for (const addon of addons) {
+  for (const addon of DEFAULT_CLEANING_ADDONS) {
     await prisma.serviceAddon.upsert({ where: { key: addon.key }, update: createOnly, create: addon });
   }
+
+  await prisma.protectionFundPolicy.upsert({
+    where: { key: "default" },
+    update: createOnly,
+    create: {
+      key: "default",
+      isEnabled: false,
+      contributionRate: "0",
+      maxCompensation: "0",
+      notes: "Kebijakan kontribusi & kompensasi Dana Proteksi menunggu keputusan pemilik produk."
+    }
+  });
 
   console.log("Seed selesai.");
   console.log("Admin:", admin.email);

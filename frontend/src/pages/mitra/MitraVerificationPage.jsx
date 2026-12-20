@@ -28,7 +28,7 @@ const statusMessages = {
 const verificationStatusLabels = { PENDING: "Menunggu pemeriksaan", APPROVED: "Disetujui", REJECTED: "Perlu perbaikan" };
 
 export default function MitraVerificationPage() {
-  const { refreshUser } = useAuth();
+  const { refreshUser, logout } = useAuth();
   const navigate = useNavigate();
   const [verification, setVerification] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -37,6 +37,8 @@ export default function MitraVerificationPage() {
   const [selectedFiles, setSelectedFiles] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const { feedback, success, error, clearFeedback } = useFeedback();
   const fileInputRefs = useRef({});
 
@@ -164,7 +166,10 @@ export default function MitraVerificationPage() {
     <main className="verification-page">
       <header className="verification-heading">
         <div><div className="eyebrow">VERIFIKASI MITRA</div><h1>Status pendaftaran</h1><p>Jenis usaha: <strong>{MITRA_BUSINESS_TYPE_LABELS[verification.businessType] || "Belum ditentukan"}</strong>. Lengkapi dokumen pendaftaran dari ponsel Anda.</p></div>
-        <StatusBadge status={verification.status} label={verificationStatusLabels[verification.status]} />
+        <div className="form-actions" style={{ alignItems: "center" }}>
+          <StatusBadge status={verification.status} label={verificationStatusLabels[verification.status]} />
+          <Button variant="danger-outline" size="small" onClick={() => setLogoutConfirmOpen(true)} disabled={loggingOut}>Keluar</Button>
+        </div>
       </header>
       <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
       <section className={`verification-status-panel ${verification.status.toLowerCase()}`} aria-live="polite">
@@ -263,7 +268,21 @@ export default function MitraVerificationPage() {
         <h2>Riwayat verifikasi</h2>
         <ol>{verification.history.map((item, index) => <li key={`${item.createdAt}-${index}`}><StatusBadge status={item.status} label={verificationStatusLabels[item.status]} /><time>{formatDate(item.createdAt, true)}</time>{item.rejectionReason && <p>{item.rejectionReason}</p>}</li>)}</ol>
       </section>}
-      <footer className="verification-footer">{verification.status === "APPROVED" && <Link to="/help">Pusat Bantuan</Link>}<Link to="/profile">Profil Saya</Link></footer>
+      <footer className="verification-footer">{verification.status === "APPROVED" && <Link to="/help">Pusat Bantuan</Link>}<Link to="/profile">Profil Saya</Link><button type="button" className="text-link" onClick={() => setLogoutConfirmOpen(true)}>Keluar dari Akun</button></footer>
+      {logoutConfirmOpen && <ConfirmDialog
+        title="Keluar dari akun?"
+        description="Apakah Anda yakin ingin mengakhiri sesi PanggilAja?"
+        confirmLabel="Ya, Keluar"
+        danger
+        busy={loggingOut}
+        onCancel={() => setLogoutConfirmOpen(false)}
+        onConfirm={async () => {
+          setLoggingOut(true);
+          try { await logout(); navigate("/login", { replace: true }); }
+          catch (err) { error(err.message); setLogoutConfirmOpen(false); }
+          finally { setLoggingOut(false); }
+        }}
+      />}
       {deleteTarget && <ConfirmDialog
         title="Hapus dokumen?"
         description={`File “${deleteTarget.originalName}” akan dihapus dari pendaftaran.`}

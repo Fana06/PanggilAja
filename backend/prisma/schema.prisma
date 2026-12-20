@@ -64,8 +64,16 @@ enum BookingStatus {
 }
 
 enum BookingPhotoType {
+  BEFORE
+  AFTER
   COMPLETION
   REVIEW
+}
+
+enum ProtectionLedgerType {
+  CONTRIBUTION
+  COMPENSATION
+  ADJUSTMENT
 }
 
 enum PaymentStatus {
@@ -132,6 +140,7 @@ model User {
   withdrawals            MitraWithdrawal[]
   payoutAccount          MitraPayoutAccount?
   claims                 Claim[]
+  protectionLedgerActor  ProtectionFundLedger[] @relation("ProtectionActor")
 
   @@index([role, status])
   @@index([createdAt])
@@ -162,6 +171,10 @@ model MitraProfile {
   city                String?
   serviceArea         String?
   gender              MitraGender?
+  isAvailable         Boolean                     @default(true)
+  workDays            Int[]                       @default([0, 1, 2, 3, 4, 5, 6])
+  workStartHour       Int                         @default(7)
+  workEndHour         Int                         @default(18)
   verificationStatus  VerificationStatus          @default(PENDING)
   rejectionReason     String?
   missingRequirements String[]                    @default([])
@@ -180,6 +193,7 @@ model ServiceCategory {
   name      String    @unique
   slug      String    @unique
   icon      String    @default("✦")
+  isActive  Boolean   @default(true)
   createdAt DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt DateTime  @updatedAt @db.Timestamptz(6)
   services  Service[]
@@ -235,6 +249,14 @@ model Booking {
   serviceId      String                 @db.Uuid
   status         BookingStatus          @default(PENDING)
   matchingStatus BookingMatchingStatus  @default(PENDING)
+  matchingStartedAt DateTime?           @db.Timestamptz(6)
+  matchingExpiresAt DateTime?           @db.Timestamptz(6)
+  matchingNextOfferAt DateTime?         @db.Timestamptz(6)
+  matchingStoppedReason String?
+  checklistProgress Json?
+  inspectionConfirmed Boolean           @default(false)
+  inspectionNote String?
+  inspectionAt   DateTime?              @db.Timestamptz(6)
   totalPrice     Decimal                @db.Decimal(12, 2)
   priceBreakdown Json?
   roomLength     Decimal?               @db.Decimal(6, 2)
@@ -261,26 +283,31 @@ model Booking {
   offers         BookingOffer[]
   walletLedger   MitraWalletLedger?
   claims         Claim[]
+  protectionEntries ProtectionFundLedger[]
 
   @@index([customerId, createdAt])
   @@index([mitraId, status, createdAt])
   @@index([status, createdAt])
+  @@index([status, matchingStatus, matchingExpiresAt])
   @@map("bookings")
 }
 
 model BookingOffer {
-  id         String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingId  String            @db.Uuid
-  mitraId    String            @db.Uuid
-  status     BookingOfferStatus @default(PENDING)
-  createdAt  DateTime          @default(now()) @db.Timestamptz(6)
-  respondedAt DateTime?        @db.Timestamptz(6)
-  booking    Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  mitra      User              @relation(fields: [mitraId], references: [id], onDelete: Restrict)
+  id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId     String             @db.Uuid
+  mitraId       String             @db.Uuid
+  status        BookingOfferStatus @default(PENDING)
+  sequenceOrder Int                @default(1)
+  expiresAt     DateTime?          @db.Timestamptz(6)
+  createdAt     DateTime           @default(now()) @db.Timestamptz(6)
+  respondedAt   DateTime?          @db.Timestamptz(6)
+  booking       Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  mitra         User               @relation(fields: [mitraId], references: [id], onDelete: Restrict)
 
   @@unique([bookingId, mitraId])
   @@index([mitraId, status, createdAt])
   @@index([bookingId, status])
+  @@index([status, expiresAt])
   @@map("booking_offers")
 }
 
@@ -398,10 +425,42 @@ model Claim {
   updatedAt   DateTime    @updatedAt @db.Timestamptz(6)
   booking     Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   customer    User        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  protectionEntries ProtectionFundLedger[]
 
   @@index([customerId, createdAt])
   @@index([bookingId, status])
   @@map("claims")
+}
+
+model ProtectionFundPolicy {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key              String   @unique @default("default")
+  isEnabled        Boolean  @default(false)
+  contributionRate Decimal  @default(0) @db.Decimal(5, 4)
+  maxCompensation  Decimal  @default(0) @db.Decimal(12, 2)
+  notes            String?
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("protection_fund_policies")
+}
+
+model ProtectionFundLedger {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId   String?              @db.Uuid
+  claimId     String?              @db.Uuid
+  actorId     String?              @db.Uuid
+  type        ProtectionLedgerType
+  amount      Decimal              @db.Decimal(12, 2)
+  description String
+  createdAt   DateTime             @default(now()) @db.Timestamptz(6)
+  booking     Booking?             @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  claim       Claim?               @relation(fields: [claimId], references: [id], onDelete: SetNull)
+  actor       User?                @relation("ProtectionActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([bookingId])
+  @@index([claimId])
+  @@map("protection_fund_ledger")
 }
 
 model Review {
