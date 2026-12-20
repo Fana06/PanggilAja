@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
 import { BrandMark, Icon } from "../components/Icons";
 import { CleaningHeroIllustration } from "../components/CleaningIllustrations";
+import GoogleAuthButton from "../components/GoogleAuthButton";
 import PasswordField from "../components/PasswordField";
 
 // Akun demo hanya tersedia di mode development (npm run dev). Pada build production,
@@ -17,11 +18,12 @@ const demoAccounts = import.meta.env.DEV ? [
 const destination = (user) => user.role === "ADMIN" ? "/admin" : user.role === "MITRA" && (user.status !== "ACTIVE" || user.mitraProfile?.verificationStatus !== "APPROVED") ? "/mitra/verification" : user.role === "MITRA" ? "/mitra" : "/customer";
 
 export default function LoginPage() {
-  const { login, user, notice, clearNotice } = useAuth();
+  const { login, loginWithGoogle, user, notice, clearNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: "", password: "" });
   const [error, setError] = useState("");
+  const [unregisteredGoogle, setUnregisteredGoogle] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => { if (user) navigate(destination(user), { replace: true }); }, [user, navigate]);
@@ -30,6 +32,7 @@ export default function LoginPage() {
   const submit = async (event) => {
     event.preventDefault();
     setError("");
+    setUnregisteredGoogle(null);
     clearNotice();
     setSubmitting(true);
     try {
@@ -39,6 +42,28 @@ export default function LoginPage() {
     } catch (err) { setError(err.message); }
     finally { setSubmitting(false); }
   };
+
+  const handleGoogleLogin = useCallback(async (credential) => {
+    setError("");
+    setUnregisteredGoogle(null);
+    clearNotice();
+    setSubmitting(true);
+    try {
+      const loggedInUser = await loginWithGoogle(credential);
+      const next = location.state?.from;
+      navigate(next && next !== "/login" ? next : destination(loggedInUser), { replace: true });
+    } catch (err) {
+      if (err?.payload?.code === "GOOGLE_ACCOUNT_NOT_REGISTERED") {
+        setUnregisteredGoogle({
+          email: err.payload.email || "",
+          name: err.payload.name || ""
+        });
+      }
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }, [clearNotice, location.state?.from, loginWithGoogle, navigate]);
 
   return (
     <div className="auth-page auth-split-page">
@@ -77,10 +102,24 @@ export default function LoginPage() {
           <div className="auth-heading">
             <div className="eyebrow">SELAMAT DATANG KEMBALI</div>
             <h2>Masuk ke akun Anda</h2>
-            <p>Gunakan email dan password yang terdaftar untuk melanjutkan.</p>
+            <p>Gunakan email &amp; password terdaftar atau masuk dengan akun Google Anda.</p>
           </div>
           <Alert type="success" onClose={clearNotice}>{notice}</Alert>
           <Alert type="error">{error}</Alert>
+          {unregisteredGoogle && (
+            <div className="inline-note" role="status">
+              <span><Icon name="info" size={16} /></span>
+              <div>
+                <strong>Email {unregisteredGoogle.email} belum terdaftar.</strong>{" "}
+                <Link
+                  to="/register"
+                  state={{ prefillEmail: unregisteredGoogle.email, prefillName: unregisteredGoogle.name }}
+                >
+                  Lanjut ke pendaftaran &amp; buat password →
+                </Link>
+              </div>
+            </div>
+          )}
           <form onSubmit={submit} className="form-stack">
             <label className="field-label">Alamat email
               <input type="email" autoComplete="username" placeholder="nama@email.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
@@ -92,6 +131,7 @@ export default function LoginPage() {
             <button className="button button-primary button-full button-pill" type="submit" disabled={submitting}><span>{submitting ? "Memeriksa akun..." : "Masuk ke PanggilAja"}</span><Icon name="arrowRight" size={17} /></button>
           </form>
           <div className="auth-divider"><span />atau<span /></div>
+          <GoogleAuthButton mode="signin" onCredential={handleGoogleLogin} onError={setError} disabled={submitting} />
           <p className="auth-register-line">Belum punya akun? <Link to="/register">Daftar sekarang</Link></p>
           {demoAccounts.length > 0 && <div className="demo-access">
             <div className="demo-access-heading"><strong>Akses demo pengembangan</strong><small>Pilih role untuk mengisi kredensial</small></div>

@@ -48,3 +48,22 @@ HAVING COUNT(*) > 1;
 2. **Inspeksi Bersama Pekerjaan:**
    - Sistem mencatat `inspectionNote` dari Mitra saat mengajukan penyelesaian dan `inspectionConfirmed` + `inspectionNote` dari Customer saat konfirmasi selesai.
    - Perlu keputusan pemilik produk apakah diperlukan kode OTP/PIN kehadiran di lokasi antara Mitra dan Customer untuk validasi inspeksi fisik.
+
+## 4. Konfigurasi Login & Registrasi dengan Google (`GOOGLE_CLIENT_ID`)
+Aplikasi membaca `GOOGLE_CLIENT_ID` secara runtime dari `GET /api/v1/auth/providers` (tidak perlu rebuild frontend saat mengaktifkan/mengganti Client ID):
+1. Buka Google Cloud Console -> pilih/buat project -> **Google Auth Platform / APIs & Services > Credentials**.
+2. Konfigurasikan **OAuth consent screen** (External, nama aplikasi `PanggilAja`, tambahkan scope `openid`, `email`, `profile`).
+3. Buat **OAuth 2.0 Client ID** bertipe **Web application**:
+   - **Authorized JavaScript origins**:
+     - `https://panggilaja.aquillafazanaufan.my.id`
+     - `http://localhost:5173` (untuk pengujian lokal jika perlu)
+   - **Authorized redirect URIs**: kosongkan atau isi `https://panggilaja.aquillafazanaufan.my.id` (Google Identity Services button mengirim ID Token langsung ke `/api/v1/auth/google/login` & `/api/v1/auth/google/prefill`).
+4. Salin **Client ID** (`...apps.googleusercontent.com`) lalu tambahkan ke `.env.production`:
+   ```sh
+   GOOGLE_CLIENT_ID="YOUR_CLIENT_ID.apps.googleusercontent.com"
+   ```
+5. Pastikan `docker-compose.production.yml` meneruskan `GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}` ke service `api`, lalu restart container `api`:
+   ```sh
+   docker compose -f docker-compose.production.yml --env-file .env.production up -d api
+   ```
+6. Role `ADMIN` di production dibatasi secara ketat pada email `panggilaja.admin@gmail.com` baik untuk login password maupun login Google.

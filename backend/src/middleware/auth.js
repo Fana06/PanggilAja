@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { asyncHandler, publicUser } from "../utils/http.js";
-import { canAuthenticateUser, hasActiveOperationalAccess } from "../utils/accountAccess.js";
+import { canAuthenticateUser, hasActiveOperationalAccess, isAllowedAdminAccount } from "../utils/accountAccess.js";
 import { isDemoAccountBlocked } from "../utils/demoAccounts.js";
 
 export const authenticate = asyncHandler(async (req, res, next) => {
@@ -15,8 +15,8 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     include: { customerProfile: true, mitraProfile: true }
   });
 
-  // Sesi akun demo yang terlanjur ada juga diputus pada production.
-  if (!canAuthenticateUser(user) || isDemoAccountBlocked(user)) {
+  // Sesi akun demo atau admin tidak sah yang terlanjur ada juga diputus.
+  if (!canAuthenticateUser(user) || isDemoAccountBlocked(user) || !isAllowedAdminAccount(user)) {
     req.session.destroy(() => {});
     return res.status(401).json({ message: "Sesi tidak valid atau akun tidak aktif." });
   }

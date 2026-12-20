@@ -84,6 +84,8 @@ const mutationLimiter = rateLimit({
 
 app.use("/api/v1/auth/login", authLimiter);
 app.use("/api/v1/auth/register", authLimiter);
+app.use("/api/v1/auth/google/login", authLimiter);
+app.use("/api/v1/auth/google/prefill", authLimiter);
 app.use("/api/v1", mutationLimiter);
 app.use("/api/v1", csrfProtection);
 app.use("/api/v1/auth", authRoutes);

@@ -27,6 +27,14 @@ export function AuthProvider({ children }) {
       setUser(result.user);
       return result.user;
     },
+    async loginWithGoogle(credential) {
+      const result = await api("/auth/google/login", { method: "POST", body: { credential } });
+      setUser(result.user);
+      return result.user;
+    },
+    async prefillGoogleRegistration(credential) {
+      return api("/auth/google/prefill", { method: "POST", body: { credential } });
+    },
     async register(data) {
       return api("/auth/register", { method: "POST", body: data });
     },

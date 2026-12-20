@@ -6,6 +6,11 @@ import { tmpdir } from "node:os";
 import { PrismaPg } from "@prisma/adapter-pg";
 import argon2 from "argon2";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
+import express from "express";
+import session from "express-session";
+import { createAuthRouter } from "../src/routes/auth.js";
+import { csrfProtection } from "../src/middleware/auth.js";
+import { errorHandler } from "../src/middleware/errors.js";
 import { dispatchNextSequentialOffer, processPendingMatchingQueue } from "../src/utils/bookingOffers.js";
 import { SEEDED_SERVICE_ID } from "../src/utils/defaultAddons.js";
 
@@ -320,5 +325,134 @@ if (!runIntegration) {
     const stoppedBooking = await prisma.booking.findUnique({ where: { id: seqBooking.id } });
     assert.equal(stoppedBooking.matchingStatus, "NO_MATCH");
     assert.equal(stoppedBooking.matchingStoppedReason, "EXPIRED_30_MIN");
+  });
+
+  test("Admin email restriction and Google OAuth login/prefill-with-password registration flow", async () => {
+    const rogueClient = new ApiClient();
+    const providersRes = await rogueClient.raw("GET", "/auth/providers");
+    assert.equal(providersRes.status, 200);
+    assert.equal(providersRes.body.allowedAdminEmail, "panggilaja.admin@gmail.com");
+
+    // Registering reserved admin email is rejected
+    const blockedReg = await rogueClient.raw("POST", "/auth/register", {
+      name: "Fake Admin",
+      email: "panggilaja.admin@gmail.com",
+      password: "Password!2026",
+      passwordConfirm: "Password!2026",
+      role: "CUSTOMER",
+      phone: "081234567890",
+      city: "Yogyakarta"
+    });
+    assert.equal(blockedReg.status, 400);
+
+    // Non-whitelisted ADMIN account in DB cannot log in
+    const rogueEmail = `rogue-admin-${Date.now()}@gmail.com`;
+    const hash = await argon2.hash("RoguePass!2026", { type: argon2.argon2id });
+    await prisma.user.create({
+      data: { name: "Rogue Admin", email: rogueEmail, passwordHash: hash, role: "ADMIN", status: "ACTIVE" }
+    });
+    const rogueLogin = await rogueClient.raw("POST", "/auth/login", { email: rogueEmail, password: "RoguePass!2026" });
+    assert.equal(rogueLogin.status, 403);
+
+    // Ephemeral router test with verified Google token stub against real PostgreSQL
+    const prevGoogleClientId = process.env.GOOGLE_CLIENT_ID;
+    process.env.GOOGLE_CLIENT_ID = "test-google-client-id";
+    const googleSub = `sub-${Date.now()}`;
+    const googleEmail = `google-cust-${Date.now()}@gmail.com`;
+    const testApp = express();
+    testApp.use(express.json());
+    testApp.use(session({ secret: "test-session-secret-01234567890123456789", resave: false, saveUninitialized: false }));
+    testApp.use(csrfProtection);
+    testApp.use("/api/v1/auth", createAuthRouter({
+      verifyGoogleToken: async (credential) => {
+        if (credential !== "valid-google-id-token-0123456789") {
+          const e = new Error("Token tidak valid");
+          e.status = 401;
+          throw e;
+        }
+        return { sub: googleSub, email: googleEmail, name: "Google Tester" };
+      }
+    }));
+    testApp.use(errorHandler);
+
+    const gServer = await new Promise((resolvePromise) => {
+      const s = testApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    try {
+      const port = gServer.address().port;
+      const gBase = `http://127.0.0.1:${port}/api/v1`;
+      let cookie = "";
+      let csrf = "";
+      const gFetch = async (method, path, body) => {
+        if (!["GET", "HEAD", "OPTIONS"].includes(method) && !csrf) {
+          const cr = await fetch(`${gBase}/auth/csrf`);
+          for (const c of cr.headers.getSetCookie?.() || []) cookie = c.split(";")[0];
+          const cb = await cr.json();
+          csrf = cb.csrfToken;
+        }
+        const headers = { Accept: "application/json" };
+        if (cookie) headers.Cookie = cookie;
+        if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+          headers["X-CSRF-Token"] = csrf;
+          headers["Content-Type"] = "application/json";
+        }
+        const resp = await fetch(`${gBase}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+        for (const c of resp.headers.getSetCookie?.() || []) cookie = c.split(";")[0];
+        const parsed = await resp.json().catch(() => ({}));
+        if (parsed.csrfToken) csrf = parsed.csrfToken;
+        return { status: resp.status, body: parsed };
+      };
+
+      // 1. Google login before registration returns 404 GOOGLE_ACCOUNT_NOT_REGISTERED
+      const preRegLogin = await gFetch("POST", "/auth/google/login", { credential: "valid-google-id-token-0123456789" });
+      assert.equal(preRegLogin.status, 404);
+      assert.equal(preRegLogin.body.code, "GOOGLE_ACCOUNT_NOT_REGISTERED");
+
+      // 2. Google prefill succeeds and returns verified email & name
+      const prefill = await gFetch("POST", "/auth/google/prefill", { credential: "valid-google-id-token-0123456789" });
+      assert.equal(prefill.status, 200);
+      assert.equal(prefill.body.email, googleEmail);
+      assert.equal(prefill.body.googleVerified, true);
+
+      // 3. Register with useGoogle=true MUST provide password and complete phone & city
+      const incompleteReg = await gFetch("POST", "/auth/register", {
+        name: "Google Tester",
+        email: googleEmail,
+        password: "StrongPassword!2026",
+        passwordConfirm: "StrongPassword!2026",
+        role: "CUSTOMER",
+        useGoogle: true
+      });
+      assert.equal(incompleteReg.status, 400);
+
+      const completeReg = await gFetch("POST", "/auth/register", {
+        name: "Google Tester",
+        email: googleEmail,
+        password: "StrongPassword!2026",
+        passwordConfirm: "StrongPassword!2026",
+        role: "CUSTOMER",
+        phone: "081234567891",
+        city: "Yogyakarta",
+        useGoogle: true
+      });
+      assert.equal(completeReg.status, 201);
+
+      // 4. Now user can log in via Google AND via email+password
+      const gLogin = await gFetch("POST", "/auth/google/login", { credential: "valid-google-id-token-0123456789" });
+      assert.equal(gLogin.status, 200);
+      assert.equal(gLogin.body.user.email, googleEmail);
+
+      const logoutRes = await gFetch("POST", "/auth/logout");
+      assert.equal(logoutRes.status, 200);
+      cookie = "";
+      csrf = "";
+      const pLogin = await gFetch("POST", "/auth/login", { email: googleEmail, password: "StrongPassword!2026" });
+      assert.equal(pLogin.status, 200);
+      assert.equal(pLogin.body.user.email, googleEmail);
+    } finally {
+      gServer.close();
+      if (prevGoogleClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = prevGoogleClientId;
+    }
   });
 }
