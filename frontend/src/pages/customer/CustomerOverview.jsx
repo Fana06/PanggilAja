@@ -283,7 +283,10 @@ export default function CustomerOverview() {
                 </div>
               </div>
               <div className="customer-service-bottom">
-                <div><small>Mulai dari</small><strong>{formatCurrency(service.price)}</strong></div>
+                <div>
+                  <small>Mulai 3×3 m (dasar {formatCurrency(service.basePrice ?? 12500)})</small>
+                  <strong>{formatCurrency(service.price)}</strong>
+                </div>
                 <Button className="customer-order-button button-pill" onClick={() => openBooking(service)}>Pesan Sekarang</Button>
               </div>
             </div>

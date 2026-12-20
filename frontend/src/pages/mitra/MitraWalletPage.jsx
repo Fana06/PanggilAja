@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, formatCurrency, formatDate } from "../../services/api";
 import { Alert, Loading, MetricCard, PageHeading, StatusBadge, Table } from "../../components/UI";
+import { formatPoints } from "../../utils/geography";
 
 const transactionTypeLabels = { EARNING: "Pendapatan", WITHDRAWAL: "Pencairan", REFUND: "Pengembalian saldo", ADJUSTMENT: "Penyesuaian" };
 const withdrawalStatusLabels = { PENDING: "Diproses", PAID: "Dibayar", REJECTED: "Ditolak", CANCELLED: "Dibatalkan" };
@@ -23,14 +24,17 @@ function TransactionDetail({ row }) {
   if (row.booking) {
     return <div className="table-primary">
       <strong>{row.booking.serviceTitle || "Pesanan selesai"}</strong>
-      <small>{[row.booking.customerName, row.booking.scheduledAt && `Jadwal ${formatDate(row.booking.scheduledAt, true)}`].filter(Boolean).join(" · ")}</small>
+      <small>{[row.booking.code, row.booking.customerName, row.booking.scheduledAt && `Jadwal ${formatDate(row.booking.scheduledAt, true)}`].filter(Boolean).join(" · ")}</small>
       <small>{row.description}</small>
+      {row.availableAt && new Date(row.availableAt) > new Date() && (
+        <small className="wallet-hold-tag">Siap cair setelah {formatDate(row.availableAt, true)} (jeda 1×24 jam)</small>
+      )}
     </div>;
   }
   if (row.withdrawal) {
     return <div className="table-primary">
       <strong>{row.description}</strong>
-      <small>Status pengajuan: <StatusBadge status={row.withdrawal.status} label={withdrawalStatusLabels[row.withdrawal.status]} /></small>
+      <small>Status pengajuan: <StatusBadge status={row.withdrawal.status} context="withdrawal" label={withdrawalStatusLabels[row.withdrawal.status]} /></small>
     </div>;
   }
   return <div className="table-primary">
@@ -51,6 +55,7 @@ export default function MitraWalletPage() {
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
   const [data, setData] = useState(null);
   const [overview, setOverview] = useState(null);
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -64,8 +69,11 @@ export default function MitraWalletPage() {
   };
 
   useEffect(() => {
-    Promise.all([api("/dashboard/wallet/transactions"), api("/dashboard/wallet/withdrawals")])
-      .then(([transactions, withdrawals]) => setOverview({ totals: transactions.totals, balance: transactions.balance, summary: withdrawals.summary }))
+    Promise.all([api("/dashboard/wallet/transactions"), api("/dashboard/wallet/withdrawals"), api("/dashboard/summary")])
+      .then(([transactions, withdrawals, dash]) => {
+        setOverview({ totals: transactions.totals, balance: transactions.balance, summary: withdrawals.summary });
+        setSummary(dash.summary || null);
+      })
       .catch((requestError) => setError(requestError.message));
   }, []);
 
@@ -88,10 +96,10 @@ export default function MitraWalletPage() {
     { key: "amount", label: "Jumlah", render: (row) => <Amount value={row.amount} /> }
   ];
   const withdrawalColumns = [
-    { key: "createdAt", label: "Diajukan", render: (row) => formatDate(row.createdAt, true) },
-    { key: "amount", label: "Jumlah", render: (row) => <strong>{formatCurrency(row.amount)}</strong> },
+    { key: "code", label: "Kode & Tanggal", render: (row) => <div className="table-primary"><strong>{row.code || `#${row.id.slice(0, 8)}`}</strong><small>{formatDate(row.createdAt, true)}</small></div> },
+    { key: "amount", label: "Nominal", render: (row) => <div className="table-primary"><strong>{formatCurrency(row.amount)}</strong><small>{row.transferFee > 0 ? `BI-FAST ${formatCurrency(row.transferFee)} · Diterima ${formatCurrency(row.netAmount ?? row.amount - row.transferFee)}` : "Gratis biaya transfer"}</small></div> },
     { key: "account", label: "Rekening tujuan", render: (row) => row.bankName ? <div className="table-primary"><strong>{row.bankName} · {row.accountNumber}</strong><small>a.n. {row.accountHolder}</small></div> : "-" },
-    { key: "status", label: "Status", render: (row) => <div className="table-primary"><StatusBadge status={row.status} label={withdrawalStatusLabels[row.status]} />{row.status === "REJECTED" && row.rejectionReason && <small>Alasan: {row.rejectionReason}</small>}</div> },
+    { key: "status", label: "Status", render: (row) => <div className="table-primary"><StatusBadge status={row.status} context="withdrawal" label={withdrawalStatusLabels[row.status]} />{row.status === "REJECTED" && row.rejectionReason && <small>Alasan: {row.rejectionReason}</small>}</div> },
     { key: "processedAt", label: "Diproses", render: (row) => row.processedAt ? formatDate(row.processedAt, true) : "-" }
   ];
 
@@ -104,10 +112,10 @@ export default function MitraWalletPage() {
     />
     {error && <Alert type="error" onClose={() => setError("")}>{error}</Alert>}
     <div className="metrics-grid">
-      <MetricCard label="Saldo tersedia" value={formatCurrency(overview?.balance ?? 0)} note="Dapat dicairkan" icon="activity" />
-      <MetricCard label="Total pendapatan" value={formatCurrency(overview?.totals.EARNING ?? 0)} note="Dari pesanan selesai" icon="check" accent="blue" />
-      <MetricCard label="Sudah dicairkan" value={formatCurrency(overview?.summary.PAID.amount ?? 0)} note={`${overview?.summary.PAID.count ?? 0} pencairan dibayar`} icon="briefcase" accent="violet" />
-      <MetricCard label="Sedang diproses" value={formatCurrency(overview?.summary.PENDING.amount ?? 0)} note={`${overview?.summary.PENDING.count ?? 0} pengajuan`} icon="clock" accent="amber" />
+      <MetricCard label="Saldo siap cair" value={formatCurrency(summary?.walletBalance ?? overview?.balance ?? 0)} note={`${formatPoints(summary?.walletBalance ?? overview?.balance ?? 0)} · Dapat ditarik`} icon="activity" />
+      <MetricCard label="Saldo tertahan" value={formatCurrency(summary?.heldBalance ?? 0)} note={`Jeda 1×24 jam (${formatCurrency(summary?.heldBySettlement ?? 0)}) & klaim`} icon="clock" accent="amber" />
+      <MetricCard label="Total pendapatan" value={formatCurrency(overview?.totals.EARNING ?? 0)} note="70% jasa + 100% ongkos" icon="check" accent="blue" />
+      <MetricCard label="Kuota transfer gratis" value={`${summary?.freeTransfersRemaining ?? 8}/${summary?.freeTransfersLimit ?? 8}`} note="Bulan ini · BI-FAST Rp2.500 setelah habis" icon="briefcase" accent="violet" />
     </div>
     <section className="panel wallet-history">
       <div className="filter-tabs" role="tablist" aria-label="Jenis riwayat">

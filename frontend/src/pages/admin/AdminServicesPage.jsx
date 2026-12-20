@@ -13,6 +13,7 @@ export default function AdminServicesPage() {
   const [createAddonOpen, setCreateAddonOpen] = useState(false);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
   const [editingService, setEditingService] = useState(null);
+  const [editingAddon, setEditingAddon] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const { feedback, success, error, clearFeedback } = useFeedback();
@@ -93,10 +94,10 @@ export default function AdminServicesPage() {
     } catch (err) { error(err.message); }
     finally { setSavingId(null); }
   };
-  const provisionDefaults = async () => {
+  const provisionDefaults = async (forceSync = true) => {
     setSavingId("provision-addons"); clearFeedback();
     try {
-      const result = await api("/services/addons/provision-defaults", { method: "POST", body: {} });
+      const result = await api("/services/addons/provision-defaults", { method: "POST", body: { forceSync } });
       success(result.message);
       await load();
     } catch (err) { error(err.message); }
@@ -124,7 +125,7 @@ export default function AdminServicesPage() {
   const submitAddon = async (event, addon) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    await updateAddon(addon, {
+    const saved = await updateAddon(addon, {
       name: data.get("name"),
       description: data.get("description"),
       unitPrice: Number(data.get("unitPrice")),
@@ -133,6 +134,7 @@ export default function AdminServicesPage() {
       additionalQuantity: Number(data.get("additionalQuantity")),
       conditions: data.get("conditions").split("\n").map((line) => line.trim()).filter(Boolean)
     });
+    if (saved) setEditingAddon(null);
   };
   const create = async (event, kind) => {
     event.preventDefault();
@@ -220,10 +222,10 @@ export default function AdminServicesPage() {
         </div>
         <div className="form-actions"><Button type="submit" loading={savingId === "new-category"}>Simpan Kategori</Button></div>
       </form>}
-      <div className="booking-list">
-        {categories.map((cat) => <article className="booking-card" key={cat.id} style={{ padding: 14 }}>
-          <div className="booking-card-heading">
-            <div><h3>{cat.icon} {cat.name}</h3><p>Slug: {cat.slug} · {cat._count?.services ?? 0} layanan</p></div>
+      <div className="category-admin-grid">
+        {categories.map((cat) => <article className="category-admin-card" key={cat.id}>
+          <div className="category-admin-header">
+            <div><h3>{cat.icon} {cat.name}</h3><p>Slug: <code>{cat.slug}</code> · {cat._count?.services ?? 0} layanan</p></div>
             <StatusBadge status={cat.isActive ? "ACTIVE" : "SUSPENDED"} label={cat.isActive ? "Aktif" : "Nonaktif"} />
           </div>
           {editingCategory?.id === cat.id ? (
@@ -234,8 +236,8 @@ export default function AdminServicesPage() {
                 <label className="field-label">Ikon<input name="icon" defaultValue={cat.icon} maxLength={16} required /></label>
               </div>
               <div className="form-actions">
-                <Button type="button" variant="secondary" onClick={() => setEditingCategory(null)}>Batal</Button>
-                <Button type="submit" loading={savingId === cat.id}>Simpan Kategori</Button>
+                <Button type="button" variant="secondary" size="small" onClick={() => setEditingCategory(null)}>Batal</Button>
+                <Button type="submit" size="small" loading={savingId === cat.id}>Simpan Kategori</Button>
               </div>
             </form>
           ) : (
@@ -250,45 +252,81 @@ export default function AdminServicesPage() {
     </section>
 
     <section className="panel">
-      <div className="panel-heading"><div><h2>Add-on</h2><p>Harga dan kuantitas yang dapat dipilih customer.</p></div><div className="form-actions">{addons.length < 4 && <Button variant="secondary" loading={savingId === "provision-addons"} onClick={provisionDefaults}>Aktifkan Add-on Standar</Button>}<Button variant="secondary" onClick={() => setCreateAddonOpen((open) => !open)}>{createAddonOpen ? "Tutup Form" : "Tambah Add-on"}</Button></div></div>
-      {createAddonOpen && <form className="form-stack" onSubmit={(event) => create(event, "addon")}>
+      <div className="panel-heading">
+        <div>
+          <h2>Add-on Kebersihan</h2>
+          <p>Kelola tarif paket &amp; ketentuan add-on sesuai Proposal Week 14 (kamar mandi, baju, piring, sprei).</p>
+        </div>
+        <div className="form-actions">
+          <Button variant="secondary" loading={savingId === "provision-addons"} onClick={() => provisionDefaults(true)}>Sinkronkan Add-on Proposal</Button>
+          <Button variant="primary" onClick={() => setCreateAddonOpen((open) => !open)}>{createAddonOpen ? "Tutup Form" : "Tambah Add-on"}</Button>
+        </div>
+      </div>
+      {createAddonOpen && <form className="form-stack admin-create-subform" onSubmit={(event) => create(event, "addon")}>
         <div className="form-grid-two">
-          <label className="field-label">Kunci (huruf kecil dan tanda hubung)<input name="key" pattern="[a-z0-9]+(-[a-z0-9]+)*" minLength={2} maxLength={80} required /></label>
+          <label className="field-label">Kunci (huruf kecil dan tanda hubung)<input name="key" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="misal: bersihkan-kulkas" minLength={2} maxLength={80} required /></label>
           <label className="field-label">Nama add-on<input name="name" minLength={3} maxLength={100} required /></label>
         </div>
         <label className="field-label">Deskripsi<textarea name="description" minLength={5} maxLength={1200} rows={2} required /></label>
         <div className="form-grid-two">
-          <label className="field-label">Harga awal (Rp)<input name="unitPrice" type="number" min="0" max="100000000" required /></label>
+          <label className="field-label">Harga awal (Rp)<input name="unitPrice" type="number" min="0" max="100000000" defaultValue="10000" required /></label>
           <label className="field-label">Kuantitas awal<input name="unitQuantity" type="number" min="1" max="1000" defaultValue="1" required /></label>
           <label className="field-label">Harga per tambahan (Rp)<input name="additionalPrice" type="number" min="0" max="100000000" defaultValue="0" required /></label>
           <label className="field-label">Jumlah per tambahan<input name="additionalQuantity" type="number" min="0" max="1000" defaultValue="0" required /></label>
         </div>
-        <label className="field-label">Ketentuan (opsional, satu per baris)<textarea name="conditions" rows={2} /></label>
+        <label className="field-label">Ketentuan (opsional, satu per baris)<textarea name="conditions" rows={3} placeholder="Misal: Sprei disediakan pelanggan." /></label>
         <div className="form-actions"><Button type="submit" loading={creating}>Simpan Add-on</Button></div>
       </form>}
-      {addons.length === 0 ? <p className="notification-empty">Belum ada konfigurasi add-on.</p> : <div className="booking-list">
-        {addons.map((addon) => <article className="booking-card" key={addon.id} style={{ padding: 16 }}>
-          <div className="booking-card-heading"><div><h3>{addon.name}</h3><p>{addon.description}</p></div><StatusBadge status={addon.isActive ? "ACTIVE" : "SUSPENDED"} /></div>
-          <form className="form-stack" onSubmit={(event) => submitAddon(event, addon)}>
-            <label className="field-label">Nama add-on<input name="name" defaultValue={addon.name} minLength={3} maxLength={100} required /></label>
-            <label className="field-label">Deskripsi<textarea name="description" defaultValue={addon.description} minLength={5} maxLength={1200} rows={2} required /></label>
-            <div className="form-grid-two">
-              <label className="field-label">Harga awal (Rp)<input name="unitPrice" type="number" min="0" max="100000000" defaultValue={addon.unitPrice} required /></label>
-              <label className="field-label">Kuantitas awal<input name="unitQuantity" type="number" min="1" max="1000" defaultValue={addon.unitQuantity} required /></label>
-              <label className="field-label">Harga per tambahan (Rp)<input name="additionalPrice" type="number" min="0" max="100000000" defaultValue={addon.additionalPrice} required /></label>
-              <label className="field-label">Jumlah per tambahan<input name="additionalQuantity" type="number" min="0" max="1000" defaultValue={addon.additionalQuantity} required /></label>
+      {addons.length === 0 ? <p className="notification-empty">Belum ada konfigurasi add-on.</p> : <div className="addon-admin-grid">
+        {addons.map((addon) => <article className="addon-admin-card" key={addon.id}>
+          <div className="addon-admin-header">
+            <div>
+              <span className="addon-code-chip">{addon.key === "bathroom" ? "KM" : "AO"} · <code>{addon.key}</code></span>
+              <h3>{addon.name}</h3>
             </div>
-            <label className="field-label">Ketentuan<textarea name="conditions" defaultValue={(addon.conditions || []).join("\n")} rows={2} /></label>
-            <p><strong>{formatCurrency(addon.unitPrice)} / {addon.unitQuantity} unit</strong></p>
-            <div className="form-actions">
-              <Button type="submit" loading={savingId === addon.id}>Simpan Perubahan</Button>
-              <Button variant="secondary" disabled={savingId === addon.id} onClick={() => updateAddon(addon, { isActive: !addon.isActive })}>{addon.isActive ? "Nonaktifkan" : "Aktifkan"}</Button>
-              <Button variant="danger-outline" disabled={savingId === addon.id} onClick={() => setDeleteTarget({ item: addon, kind: "addon" })}>Hapus Add-on</Button>
+            <StatusBadge status={addon.isActive ? "ACTIVE" : "SUSPENDED"} label={addon.isActive ? "Aktif" : "Nonaktif"} />
+          </div>
+          <p className="addon-admin-desc">{addon.description}</p>
+          <div className="addon-admin-pricing">
+            <div>
+              <small>Tarif awal</small>
+              <strong>{formatCurrency(addon.unitPrice)} / {addon.unitQuantity} {addon.key === "bathroom" ? "kamar mandi" : addon.key === "clothes" ? "potong" : addon.key === "dishes" ? "item" : "set"}</strong>
             </div>
-          </form>
+            <div>
+              <small>Tambahan berikutnya</small>
+              <strong>{addon.additionalQuantity > 0 ? `+${formatCurrency(addon.additionalPrice)} / ${addon.additionalQuantity} berikutnya` : "Sesuai tarif per unit"}</strong>
+            </div>
+          </div>
+          {Array.isArray(addon.conditions) && addon.conditions.length > 0 && (
+            <ul className="addon-conditions-list">
+              {addon.conditions.map((cond) => <li key={cond}>{cond}</li>)}
+            </ul>
+          )}
+          <div className="addon-admin-actions">
+            <Button variant="secondary" size="small" onClick={() => setEditingAddon(addon)}>Edit Add-on</Button>
+            <Button variant="secondary" size="small" disabled={savingId === addon.id} onClick={() => updateAddon(addon, { isActive: !addon.isActive })}>{addon.isActive ? "Nonaktifkan" : "Aktifkan"}</Button>
+            <Button variant="danger-outline" size="small" disabled={savingId === addon.id} onClick={() => setDeleteTarget({ item: addon, kind: "addon" })}>Hapus</Button>
+          </div>
         </article>)}
       </div>}
     </section>
+    {editingAddon && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingAddon(null); }}>
+      <section className="modal-card service-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-addon-title">
+        <div className="modal-header"><div><div className="eyebrow">EDIT ADD-ON · {editingAddon.key}</div><h2 id="edit-addon-title">{editingAddon.name}</h2></div><button type="button" className="close-button" aria-label="Tutup edit add-on" onClick={() => setEditingAddon(null)}>×</button></div>
+        <form className="form-stack" onSubmit={(event) => submitAddon(event, editingAddon)}>
+          <label className="field-label">Nama add-on<input name="name" defaultValue={editingAddon.name} minLength={3} maxLength={100} required /></label>
+          <label className="field-label">Deskripsi<textarea name="description" defaultValue={editingAddon.description} minLength={5} maxLength={1200} rows={2} required /></label>
+          <div className="form-grid-two">
+            <label className="field-label">Harga awal (Rp)<input name="unitPrice" type="number" min="0" max="100000000" defaultValue={editingAddon.unitPrice} required /></label>
+            <label className="field-label">Kuantitas awal<input name="unitQuantity" type="number" min="1" max="1000" defaultValue={editingAddon.unitQuantity} required /></label>
+            <label className="field-label">Harga per tambahan (Rp)<input name="additionalPrice" type="number" min="0" max="100000000" defaultValue={editingAddon.additionalPrice} required /></label>
+            <label className="field-label">Jumlah per tambahan<input name="additionalQuantity" type="number" min="0" max="1000" defaultValue={editingAddon.additionalQuantity} required /></label>
+          </div>
+          <label className="field-label">Ketentuan (satu item per baris)<textarea name="conditions" defaultValue={(editingAddon.conditions || []).join("\n")} rows={3} /></label>
+          <div className="form-actions"><Button type="button" variant="secondary" onClick={() => setEditingAddon(null)}>Batal</Button><Button type="submit" loading={savingId === editingAddon.id}>Simpan Perubahan</Button></div>
+        </form>
+      </section>
+    </div>}
     {editingService && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingService(null); }}>
       <section className="modal-card service-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-service-title">
         <div className="modal-header"><div><div className="eyebrow">EDIT LAYANAN</div><h2 id="edit-service-title">{editingService.title}</h2></div><button type="button" className="close-button" aria-label="Tutup edit layanan" onClick={() => setEditingService(null)}>×</button></div>

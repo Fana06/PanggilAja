@@ -8,6 +8,8 @@ const actionLabels = {
   BOOKING_ACCEPTED: "Pesanan diterima Mitra",
   BOOKING_OFFERED: "Penawaran dikirim Admin",
   BOOKING_IN_PROGRESS: "Pekerjaan dimulai",
+  BOOKING_CHECKLIST_UPDATED: "Checklist pekerjaan diperbarui",
+  BOOKING_ONSITE_VERIFIED: "Ukuran & add-on dicek di lokasi",
   BOOKING_AWAITING_CONFIRMATION: "Penyelesaian diajukan",
   BOOKING_COMPLETED: "Pesanan selesai",
   PAYMENT_PROOF_UPLOADED: "Bukti bayar diunggah",
@@ -17,22 +19,30 @@ const actionLabels = {
   CLAIM_RESOLVED: "Klaim diselesaikan",
   CLAIM_APPEAL: "Klaim banding",
   CLAIM_CANCELLED: "Klaim dibatalkan",
-  REVIEW_CREATED: "Ulasan dikirim",
+  REVIEW_CREATED: "Ulasan Customer → Mitra",
+  CUSTOMER_REVIEW_CREATED: "Penilaian Mitra → Customer",
   WITHDRAWAL_REQUESTED: "Pencairan diajukan",
   WITHDRAWAL_PAID: "Pencairan dibayar",
   WITHDRAWAL_REJECTED: "Pencairan ditolak",
   PAYOUT_ACCOUNT_UPDATED: "Rekening pencairan diubah",
   MITRA_APPROVED: "Mitra disetujui",
   MITRA_REJECTED: "Mitra ditolak",
+  MITRA_SCHEDULE_UPDATED: "Jadwal kerja Mitra diubah",
   USER_ACTIVE: "Akun diaktifkan",
   USER_SUSPENDED: "Akun ditangguhkan",
   SERVICE_CREATED: "Layanan dibuat",
   SERVICE_UPDATED: "Layanan diubah",
   SERVICE_ARCHIVED: "Layanan diarsipkan",
   SERVICE_DELETED: "Layanan dihapus",
+  CATEGORY_CREATED: "Kategori dibuat",
+  CATEGORY_UPDATED: "Kategori diubah",
+  CATEGORY_DELETED: "Kategori dihapus",
   ADDON_CREATED: "Add-on dibuat",
   ADDON_UPDATED: "Add-on diubah",
-  ADDON_DELETED: "Add-on dihapus"
+  ADDON_DELETED: "Add-on dihapus",
+  PROTECTION_POLICY_UPDATED: "Kebijakan Dana Proteksi diubah",
+  PROTECTION_ADJUSTMENT: "Penyesuaian Dana Proteksi",
+  PROTECTION_COMPENSATION: "Kompensasi Dana Proteksi"
 };
 
 const entityLabels = {
@@ -40,12 +50,16 @@ const entityLabels = {
   PaymentProof: "Pembayaran",
   Claim: "Klaim",
   Review: "Ulasan",
+  CustomerReview: "Penilaian Customer",
   MitraWithdrawal: "Pencairan",
   MitraPayoutAccount: "Rekening Mitra",
   MitraProfile: "Profil Mitra",
   User: "Pengguna",
   Service: "Layanan",
-  ServiceAddon: "Add-on"
+  ServiceCategory: "Kategori Layanan",
+  ServiceAddon: "Add-on",
+  ProtectionFundPolicy: "Kebijakan Proteksi",
+  ProtectionFundLedger: "Ledger Dana Proteksi"
 };
 
 const actionLabel = (action) => actionLabels[action] || action;

@@ -35,6 +35,14 @@ const statusLabels = {
   PAID: "Dibayar"
 };
 
+const contextStatusLabels = {
+  account: { PENDING: "Menunggu verifikasi", ACTIVE: "Aktif", REJECTED: "Ditolak", SUSPENDED: "Ditangguhkan" },
+  verification: { PENDING: "Menunggu verifikasi", APPROVED: "Disetujui", REJECTED: "Ditolak" },
+  payment: { PENDING: "Menunggu verifikasi", VERIFIED: "Terverifikasi", REJECTED: "Ditolak" },
+  withdrawal: { PENDING: "Menunggu diproses", PAID: "Dibayar", REJECTED: "Ditolak", CANCELLED: "Dibatalkan" },
+  claim: { OPEN: "Menunggu tinjauan", APPEAL: "Banding", RESOLVED: "Diselesaikan", CANCELLED: "Dibatalkan" }
+};
+
 export const bookingStatusFilters = [
   { status: "", label: "Semua" },
   { status: "PENDING", label: "Menunggu mitra" },
@@ -47,16 +55,17 @@ export const bookingStatusFilters = [
   { status: "CANCELLED", label: "Dibatalkan" }
 ];
 
-export function StatusBadge({ status, label }) {
+export function StatusBadge({ status, label, context = "booking" }) {
   const variant = ["ACTIVE", "APPROVED", "ACCEPTED", "COMPLETED", "PAID", "VERIFIED", "RESOLVED"].includes(status)
     ? "success"
     : ["PENDING", "IN_PROGRESS", "AWAITING_CONFIRMATION", "OPEN", "APPEAL"].includes(status)
       ? "warning"
       : ["REJECTED", "SUSPENDED", "CANCELLED"].includes(status) ? "danger" : "neutral";
+  const resolvedLabel = label || contextStatusLabels[context]?.[status] || statusLabels[status] || status;
   return (
     <span className={`status-badge ${variant}`}>
       <span className="status-dot" aria-hidden="true" />
-      {label || statusLabels[status] || status}
+      {resolvedLabel}
     </span>
   );
 }

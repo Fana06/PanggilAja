@@ -121,12 +121,13 @@ export default function LoginPage() {
             </div>
           )}
           <form onSubmit={submit} className="form-stack">
-            <label className="field-label">Alamat email
-              <input type="email" autoComplete="username" placeholder="nama@email.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+            <label className="field-label" htmlFor="login-email">Alamat email
+              <input id="login-email" type="email" autoComplete="username" placeholder="nama@email.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
             </label>
-            <label className="field-label">Password
-              <PasswordField autoComplete="current-password" placeholder="Masukkan password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={1} />
-            </label>
+            <div className="field-label">
+              <label htmlFor="login-password">Password</label>
+              <PasswordField id="login-password" autoComplete="current-password" placeholder="Masukkan password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={1} />
+            </div>
             <div className="form-between"><span className="muted-link">Sesi dilindungi dan berakhir otomatis setelah 8 jam.</span><Link className="muted-link" to="/support">Butuh bantuan?</Link></div>
             <button className="button button-primary button-full button-pill" type="submit" disabled={submitting}><span>{submitting ? "Memeriksa akun..." : "Masuk ke PanggilAja"}</span><Icon name="arrowRight" size={17} /></button>
           </form>

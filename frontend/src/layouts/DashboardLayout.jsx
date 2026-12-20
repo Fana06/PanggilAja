@@ -272,7 +272,7 @@ export default function DashboardLayout() {
                 <Icon name="bell" size={18} />
                 {unread > 0 && <span className="notification-count">{unread > 99 ? "99+" : unread}</span>}
               </button>
-              {notificationOpen && <div className="notification-panel" id="notification-panel">
+              {notificationOpen && <div className="notification-panel" id="notification-panel" role="dialog" aria-label="Daftar notifikasi">
                 <div className="notification-heading"><strong>Notifikasi</strong><span>{unread} belum dibaca</span></div>
                 {notificationError && <div className="notification-error" role="alert"><span>{notificationError}</span><button type="button" onClick={loadNotifications} disabled={notificationLoading}>{notificationLoading ? "Memuat..." : "Coba lagi"}</button></div>}
                 {notificationLoading ? <p className="notification-empty">Memuat notifikasi...</p> : notifications.length === 0 && !notificationError ? <p className="notification-empty">Belum ada notifikasi.</p> : notifications.slice(0, 8).map((item) => (

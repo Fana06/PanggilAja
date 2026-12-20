@@ -4,6 +4,7 @@ import { api, formatCurrency, formatDate } from "../../services/api";
 import { Alert, bookingStatusFilters, Button, ConfirmDialog, EmptyState, Loading, PageHeading, StatusBadge, useFeedback } from "../../components/UI";
 import ImageUploadField from "../../components/customer/ImageUploadField";
 import { notifyCustomerSummaryChanged, useModalBehavior } from "../../hooks/useModalBehavior";
+import { formatDistanceKm } from "../../utils/geography";
 
 const reviewTagsByRating = {
   5: ["Pelayanan sangat ramah", "Tepat waktu", "Pekerjaan rapi", "Hasil memuaskan", "Profesional", "Harga sesuai", "Komunikasi sangat baik"],
@@ -143,7 +144,7 @@ function ClaimDialog({ booking, onClose, onSubmitted }) {
         <div className="customer-sheet-body form-stack">
           <Alert type="error">{error}</Alert>
           <fieldset className="booking-choice-group">
-            <legend className="field-label">Jenis klaim <span className="required-indicator">*</span></legend>
+            <legend className="field-label"><span>Jenis klaim <span className="required-indicator">*</span></span></legend>
             <div className="claim-type-list">
               {claimTypes.map((type) => {
                 const expired = hours > type.limitHours;
@@ -155,12 +156,12 @@ function ClaimDialog({ booking, onClose, onSubmitted }) {
             </div>
             {typeError && <span className="customer-field-error" role="alert">{typeError}</span>}
           </fieldset>
-          <label className="field-label">Penjelasan <span className="required-indicator">*</span>
+          <label className="field-label"><span>Penjelasan <span className="required-indicator">*</span></span>
             <textarea rows={4} maxLength={CLAIM_MAX} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Jelaskan masalahnya, contoh: lantai kamar mandi masih licin dan berkerak." disabled={busy} aria-invalid={descriptionError ? true : undefined} />
             <small className="booking-char-count">{form.description.length}/{CLAIM_MAX}</small>
             {descriptionError && <span className="customer-field-error" role="alert">{descriptionError}</span>}
           </label>
-          <div className="inline-note"><span>ⓘ</span>Klaim kebersihan maksimal 1 jam setelah pesanan selesai. Klaim kerusakan atau kehilangan maksimal 24 jam.</div>
+          <div className="inline-note"><span>ⓘ</span>Klaim kebersihan maksimal 1 jam setelah pesanan selesai; klaim kerusakan/kehilangan maksimal 24 jam. Demi keamanan privasi, bukti dan detail klaim hanya ditinjau oleh Admin / CS PanggilAja untuk proses verifikasi.</div>
         </div>
         <div className="customer-sheet-footer"><Button variant="secondary" onClick={onClose} disabled={busy}>Batal</Button><Button type="submit" loading={busy} loadingLabel="Mengirim...">Ajukan Klaim</Button></div>
       </form>
@@ -285,23 +286,45 @@ export default function CustomerBookingsPage() {
           <header className="customer-booking-header">
             <div>
               <h2>{booking.service?.title}</h2>
-              <small>#{booking.id.slice(0, 8).toUpperCase()} · Dibuat {formatDate(booking.createdAt)}</small>
+              <small>{booking.code || `#${booking.id.slice(0, 8).toUpperCase()}`} · Dibuat {formatDate(booking.createdAt)}</small>
             </div>
-            <StatusBadge status={booking.status} />
+            <StatusBadge status={booking.status} context="booking" />
           </header>
           {nextStep && (booking.status !== "COMPLETED" || !booking.review) && <p className={`booking-next-step ${booking.status === "AWAITING_CONFIRMATION" || needsPayment(booking) ? "action-needed" : ""}`}>{nextStep}</p>}
           <dl className="customer-booking-details">
             <div><dt>Jadwal</dt><dd>{formatDate(booking.scheduledAt, true)}</dd></div>
             <div><dt>Total</dt><dd className="customer-booking-price">{formatCurrency(booking.totalPrice)}</dd></div>
-            <div className="wide"><dt>Lokasi</dt><dd>{booking.serviceAddress}<span>{booking.serviceCity}</span></dd></div>
+            <div className="wide"><dt>Lokasi &amp; jarak</dt><dd>{booking.serviceAddress}<span>{booking.serviceCity}{booking.customerArea ? ` · Zona: ${booking.customerArea}` : ""} · Jarak Mitra: {formatDistanceKm(booking.estimatedDistanceKm ?? booking.transportationDistance)} (ongkos {formatCurrency(booking.distanceFee || 0)})</span></dd></div>
             <div className="wide"><dt>Mitra</dt><dd>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name || (booking.status === "CANCELLED" ? "Tidak ada Mitra (pesanan dibatalkan)" : booking.status === "EXPIRED" ? "Tidak ada Mitra (pesanan kedaluwarsa)" : "Menunggu Mitra menerima")}<span>{booking.status === "CANCELLED"
               ? "Pesanan dibatalkan sebelum layanan dijalankan."
               : booking.status === "EXPIRED"
                 ? "Jadwal pesanan telah lewat sebelum Mitra menerima penawaran."
                 : !booking.mitra
-                  ? "Penawaran dikirim kepada Mitra yang cocok."
-                  : booking.mitra.phone || (booking.contactVisible ? "Mitra belum mencantumkan nomor telepon." : "Kontak tampil setelah Mitra menerima pesanan.")}</span></dd></div>
+                  ? "Penawaran dikirim bergiliran setiap 10 menit kepada Mitra terdekat yang cocok."
+                  : `${booking.mitra.mitraProfile?.areaLabel ? `Basis ${booking.mitra.mitraProfile.areaLabel} · ` : ""}${booking.mitra.phone || (booking.contactVisible ? "Mitra belum mencantumkan nomor telepon." : "Kontak tampil setelah Mitra menerima pesanan.")}`}</span></dd></div>
           </dl>
+          {Array.isArray(booking.addons) && booking.addons.length > 0 && (
+            <div className="booking-addons-summary">
+              <small>Layanan tambahan</small>
+              <div className="booking-addon-chips">
+                {booking.addons.map((addon, idx) => (
+                  <span key={`${addon.key || idx}`} className="addon-chip">
+                    {addon.itemCode ? <b>{addon.itemCode}</b> : null} {addon.name} ×{addon.quantity} ({formatCurrency(addon.fee)})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {booking.onSiteAdjusted && (
+            <div className="inline-note">
+              <span>ⓘ</span>
+              <div>
+                <strong>Penyesuaian ukuran / add-on di lokasi oleh Mitra</strong>
+                {booking.additionalPaymentDue > 0 ? ` · Tambahan biaya ${formatCurrency(booking.additionalPaymentDue)}.` : "."}
+                {booking.onSiteAdjustmentNote ? ` ${booking.onSiteAdjustmentNote}` : ""}
+              </div>
+            </div>
+          )}
           {booking.notes && <div className="booking-note"><small>Catatan</small><p>{booking.notes}</p></div>}
 
           {Array.isArray(booking.checklistProgress) && booking.checklistProgress.length > 0 && ["IN_PROGRESS", "AWAITING_CONFIRMATION", "COMPLETED"].includes(booking.status) && (
@@ -334,7 +357,7 @@ export default function CustomerBookingsPage() {
               <div key={claim.id} className="booking-note">
                 <div className="booking-card-heading">
                   <small>Klaim {claim.code} · {claim.type}</small>
-                  <StatusBadge status={claim.status} />
+                  <StatusBadge status={claim.status} context="claim" />
                 </div>
                 <p>{claim.description}</p>
                 {claim.resolution && <p><small>Keputusan Admin: </small>{claim.resolution}</p>}
@@ -368,6 +391,19 @@ export default function CustomerBookingsPage() {
               <Button onClick={() => uploadPaymentProof(booking)} loading={busy} loadingLabel="Mengunggah..." disabled={!paymentFiles[booking.id]?.length}>Kirim Bukti Pembayaran</Button>
             </div>}
           </section>}
+
+          {!["PENDING", "ACCEPTED"].includes(booking.status) && booking.payment && (
+            <section className="customer-payment-box readonly">
+              <div className={`customer-payment-status ${booking.payment.status?.toLowerCase() || "missing"}`}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <strong>Status pembayaran terakhir</strong>
+                  <StatusBadge status={booking.payment.status} context="payment" />
+                </div>
+                {booking.payment.rejectionReason && <span>Catatan: {booking.payment.rejectionReason}</span>}
+                {booking.payment.url && <a href={booking.payment.url} target="_blank" rel="noreferrer">Lihat bukti pembayaran tersimpan</a>}
+              </div>
+            </section>
+          )}
 
           {booking.review && <div className="review-preview-card"><div className="review-preview"><strong>{"★".repeat(booking.review.rating)}{"☆".repeat(5 - booking.review.rating)}</strong><span>{booking.review.comment || "Anda telah memberikan rating untuk layanan ini."}</span></div>{booking.review.tags?.length > 0 && <div className="review-tag-list">{booking.review.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}{booking.review.photos?.length > 0 && <div className="booking-evidence-grid">{booking.review.photos.map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Foto ulasan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>}</div>}
 

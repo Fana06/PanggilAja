@@ -61,9 +61,9 @@ export default function AdminMitraPage() {
         const missingDocuments = REQUIRED_VERIFICATION_DOCUMENTS.filter(({ type }) => !documentsByType.has(type));
         const legacyDocuments = (mitra.documents || []).filter(({ documentType }) => !REQUIRED_VERIFICATION_DOCUMENTS.some(({ type }) => type === documentType));
         return <article className="panel mitra-review-card" key={mitra.id}>
-          <div className="mitra-card-top"><div className="avatar avatar-large">{mitra.businessName?.charAt(0)?.toUpperCase() || "M"}</div><StatusBadge status={mitra.verificationStatus} /></div>
+          <div className="mitra-card-top"><div className="avatar avatar-large">{mitra.businessName?.charAt(0)?.toUpperCase() || "M"}</div><StatusBadge status={mitra.verificationStatus} context="verification" /></div>
           <h2>{mitra.businessName}</h2><p className="mitra-owner">Pemilik: {mitra.user?.name}</p>
-          <div className="mitra-meta"><span>✉ {mitra.user?.email}</span><span>⌖ {mitra.city || "Lokasi belum diisi"}</span><span>☎ {mitra.phone || "Nomor belum diisi"}</span><span>Jenis usaha: {MITRA_BUSINESS_TYPE_LABELS[mitra.businessType] || "Belum ditentukan"}</span><span>▦ Daftar {formatDate(mitra.createdAt)}</span></div>
+          <div className="mitra-meta"><span>Email: {mitra.user?.email}</span><span>Area: {mitra.areaLabel || mitra.city || "Lokasi belum diisi"}</span><span>Telepon: {mitra.phone || "Nomor belum diisi"}</span><span>Jenis usaha: {MITRA_BUSINESS_TYPE_LABELS[mitra.businessType] || "Belum ditentukan"}</span><span>Daftar {formatDate(mitra.createdAt)}</span></div>
           {mitra.description && <p className="mitra-description">{mitra.description}</p>}
           {mitra.rejectionReason && <div className="rejection-reason">Keputusan sebelumnya: {mitra.rejectionReason}{mitra.missingRequirements?.length > 0 && <ul>{mitra.missingRequirements.map((item) => <li key={item}>{item}</li>)}</ul>}</div>}
           <section className="verification-documents admin-required-documents">
