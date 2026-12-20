@@ -20,7 +20,7 @@ import { randomBytes } from "node:crypto";
 import { calculateAddonFee, calculateBaseTariff, roundTransportationFee } from "../utils/pricing.js";
 import { bookingInput, validateBookingSchedule } from "../utils/bookingValidation.js";
 import { mitraIsAvailable } from "../utils/bookingMatching.js";
-import { createMatchingOffers } from "../utils/bookingOffers.js";
+import { createMatchingOffers, dispatchNextSequentialOffer } from "../utils/bookingOffers.js";
 import { calculateMitraEarnings } from "../utils/wallet.js";
 import { requireUuidParams } from "../utils/params.js";
 import { applyBookingPrivacy, bookingPartySelect } from "../utils/bookingPrivacy.js";
@@ -45,7 +45,8 @@ const bookingInclude = {
   },
   history: { orderBy: { createdAt: "asc" } },
   photos: { select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true } },
-  payment: true
+  payment: true,
+  claims: { orderBy: { createdAt: "desc" } }
 };
 
 function serializeBooking(rawBooking, viewer) {
@@ -120,7 +121,7 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
       where: {
         id: input.serviceId,
         isActive: true,
-        category: { is: { slug: "kebersihan" } },
+        category: { is: { isActive: true } },
         OR: cleaningTitleConditions
       }
     });
@@ -180,6 +181,7 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
         mitraId: null,
         serviceId: service.id,
         status: "PENDING",
+        checklistProgress: (service.checklist || []).map((item) => ({ item, completed: false })),
         totalPrice,
         priceBreakdown,
         roomLength: input.roomLength,
@@ -246,13 +248,22 @@ router.post("/", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyn
 }));
 
 router.get("/", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {
+  const now = new Date();
   const where = req.user.role === "CUSTOMER"
     ? { customerId: req.user.id }
     : req.user.role === "MITRA"
       ? {
           OR: [
             { mitraId: req.user.id },
-            { offers: { some: { mitraId: req.user.id, status: "PENDING" } } }
+            {
+              offers: {
+                some: {
+                  mitraId: req.user.id,
+                  status: "PENDING",
+                  OR: [{ expiresAt: null }, { expiresAt: { gt: now } }]
+                }
+              }
+            }
           ]
         }
       : {};
@@ -261,7 +272,7 @@ router.get("/", authenticate, requireActiveAccount, asyncHandler(async (req, res
     include: {
       ...bookingInclude,
       ...(req.user.role === "MITRA"
-        ? { offers: { where: { mitraId: req.user.id }, select: { id: true, status: true, createdAt: true } } }
+        ? { offers: { where: { mitraId: req.user.id }, select: { id: true, status: true, sequenceOrder: true, expiresAt: true, createdAt: true } } }
         : {})
     },
     orderBy: { createdAt: "desc" },
@@ -285,7 +296,7 @@ router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiv
         scheduledAt: true,
         service: { select: { estimatedMinutes: true } },
         payment: { select: { status: true } },
-        offers: { where: { mitraId: req.user.id }, select: { id: true, status: true } }
+        offers: { where: { mitraId: req.user.id }, select: { id: true, status: true, expiresAt: true } }
       }
     });
     if (!currentBooking) {
@@ -304,6 +315,14 @@ router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiv
       const error = new Error("Penawaran ini tidak lagi tersedia untuk akun Anda.");
       error.status = 409;
       throw error;
+    }
+    if (offer && offer.expiresAt && offer.expiresAt.getTime() <= Date.now()) {
+      await tx.bookingOffer.updateMany({
+        where: { id: offer.id, status: "PENDING" },
+        data: { status: "EXPIRED", respondedAt: new Date() }
+      });
+      await dispatchNextSequentialOffer(tx, currentBooking.id, req.user.id);
+      return { conflict: true, message: "Penawaran ini telah melewati batas waktu 10 menit." };
     }
     if (!currentBooking.scheduledAt || currentBooking.scheduledAt.getTime() <= Date.now()) {
       await tx.bookingOffer.updateMany({
@@ -334,17 +353,14 @@ router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiv
       if (directlyAssigned) {
         await tx.booking.update({ where: { id: currentBooking.id }, data: { mitraId: null } });
       }
-      await tx.notification.create({
-        data: { userId: currentBooking.customerId, title: "Mitra menolak penawaran", message: "Mitra yang ditawari belum dapat menerima pesanan. Admin dapat mengirim penawaran ke Mitra lain." }
-      });
-      const admins = await tx.user.findMany({ where: { role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
-      if (admins.length) {
-        await tx.notification.createMany({
-          data: admins.map(({ id }) => ({
-            userId: id,
-            title: "Penawaran pesanan ditolak",
-            message: "Mitra menolak penawaran. Kirim penawaran baru dari daftar pesanan Admin."
-          }))
+      const nextResult = await dispatchNextSequentialOffer(tx, currentBooking.id, req.user.id);
+      if (nextResult.dispatched) {
+        await tx.notification.create({
+          data: {
+            userId: currentBooking.customerId,
+            title: "Mencari Mitra berikutnya",
+            message: "Mitra sebelumnya menolak penawaran. Sistem otomatis menawarkan pesanan ke Mitra berikutnya."
+          }
         });
       }
       return { booking: await tx.booking.findUnique({ where: { id: currentBooking.id }, include: bookingInclude }) };
@@ -403,7 +419,12 @@ router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiv
     }
     await tx.booking.update({
       where: { id: currentBooking.id },
-      data: { status: acceptedStatus, mitraId: req.user.id }
+      data: {
+        status: acceptedStatus,
+        mitraId: req.user.id,
+        matchingNextOfferAt: null,
+        matchingStoppedReason: "ACCEPTED"
+      }
     });
     await tx.bookingStatusHistory.create({
       data: { bookingId: currentBooking.id, status: acceptedStatus, changedById: req.user.id, note: input.note || null }
@@ -462,7 +483,10 @@ router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiv
 }));
 
 router.patch("/:id/mitra-status", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res) => {
-  const input = z.object({ status: z.enum(["IN_PROGRESS", "AWAITING_CONFIRMATION"]) }).parse(req.body);
+  const input = z.object({
+    status: z.enum(["IN_PROGRESS", "AWAITING_CONFIRMATION"]),
+    inspectionNote: z.string().trim().max(500).optional()
+  }).parse(req.body);
   const booking = await prisma.booking.findFirst({ where: { id: req.params.id, mitraId: req.user.id } });
   if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
 
@@ -489,20 +513,28 @@ router.patch("/:id/mitra-status", authenticate, authorize("MITRA"), requireActiv
       throw error;
     }
     if (input.status === "AWAITING_CONFIRMATION" && currentBooking.photoPermission) {
-      const evidenceCount = await tx.bookingPhoto.count({ where: { bookingId: booking.id, photoType: "COMPLETION" } });
+      const evidenceCount = await tx.bookingPhoto.count({
+        where: { bookingId: booking.id, photoType: { in: ["AFTER", "COMPLETION"] } }
+      });
       if (evidenceCount < 1) {
-        const error = new Error("Unggah minimal satu foto bukti pekerjaan sebelum mengajukan penyelesaian.");
+        const error = new Error("Unggah minimal satu foto sesudah pengerjaan sebelum mengajukan penyelesaian.");
         error.status = 400;
         throw error;
       }
     }
-    await tx.booking.update({ where: { id: booking.id }, data: { status: input.status } });
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: input.status,
+        ...(input.status === "AWAITING_CONFIRMATION" && input.inspectionNote ? { inspectionNote: input.inspectionNote } : {})
+      }
+    });
     await tx.bookingStatusHistory.create({ data: { bookingId: booking.id, status: input.status, changedById: req.user.id } });
     await tx.notification.create({
       data: {
         userId: booking.customerId,
         title: input.status === "IN_PROGRESS" ? "Pesanan dikerjakan" : "Menunggu konfirmasi selesai",
-        message: input.status === "IN_PROGRESS" ? "Mitra mulai mengerjakan pesanan Anda." : "Mitra mengajukan penyelesaian. Silakan periksa hasil layanan."
+        message: input.status === "IN_PROGRESS" ? "Mitra mulai mengerjakan pesanan Anda." : "Mitra mengajukan penyelesaian. Silakan lakukan inspeksi dan konfirmasi hasil layanan."
       }
     });
     return tx.booking.findUnique({ where: { id: booking.id }, include: bookingInclude });
@@ -511,72 +543,138 @@ router.patch("/:id/mitra-status", authenticate, authorize("MITRA"), requireActiv
   res.json({ booking: serializeBooking(updated, req.user), message: "Status pesanan diperbarui." });
 }));
 
-router.post("/:id/photos/completion", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res, next) => {
-  const booking = await prisma.booking.findFirst({ where: { id: req.params.id, mitraId: req.user.id } });
-  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
-  if (booking.status !== "IN_PROGRESS") return res.status(409).json({ message: "Bukti foto hanya dapat diunggah saat pekerjaan berlangsung." });
-  if (!booking.photoPermission) return res.status(403).json({ message: "Customer tidak memberikan izin untuk mengambil foto pekerjaan." });
-  req.booking = booking;
-  next();
-}), (req, res, next) => uploadBookingPhotos(req, res, next), asyncHandler(async (req, res) => {
-  const files = req.files || [];
-  if (!files.length) return res.status(400).json({ message: "Pilih minimal satu foto bukti pekerjaan." });
-  let persisted = false;
-  try {
-    for (const file of files) {
-      if (!await validateFileSignature(file)) {
-        return res.status(400).json({ message: `Isi file ${safeOriginalName(file.originalname)} tidak sesuai dengan format gambar.` });
+router.patch("/:id/checklist", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const input = z.object({
+    items: z.array(z.object({
+      item: z.string().trim().min(1).max(200),
+      completed: z.boolean()
+    })).min(1).max(50)
+  }).strict().parse(req.body);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${req.params.id}::uuid FOR UPDATE`;
+    const booking = await tx.booking.findFirst({
+      where: { id: req.params.id, mitraId: req.user.id },
+      include: { service: { select: { checklist: true } } }
+    });
+    if (!booking) {
+      throw Object.assign(new Error("Pesanan tidak ditemukan."), { status: 404 });
+    }
+    if (booking.status !== "IN_PROGRESS") {
+      throw Object.assign(new Error("Checklist hanya dapat diperbarui saat pekerjaan berlangsung."), { status: 409 });
+    }
+    const baseItems = Array.isArray(booking.checklistProgress) && booking.checklistProgress.length
+      ? booking.checklistProgress.map((entry) => entry.item)
+      : (booking.service?.checklist || []);
+    const allowedSet = new Set(baseItems);
+    const completionByItem = new Map(input.items.map((entry) => [entry.item, entry.completed]));
+    for (const entry of input.items) {
+      if (!allowedSet.has(entry.item)) {
+        throw Object.assign(new Error(`Item checklist "${entry.item}" tidak sesuai layanan.`), { status: 400 });
       }
     }
-    const photos = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${req.booking.id}::uuid FOR UPDATE`;
-      const currentBooking = await tx.booking.findUnique({ where: { id: req.booking.id }, select: { status: true, photoPermission: true } });
-      if (currentBooking?.status !== "IN_PROGRESS") {
-        const error = new Error("Bukti foto hanya dapat diunggah saat pekerjaan berlangsung.");
-        error.status = 409;
-        throw error;
-      }
-      if (!currentBooking.photoPermission) {
-        const error = new Error("Customer tidak memberikan izin untuk mengambil foto pekerjaan.");
-        error.status = 403;
-        throw error;
-      }
-      const currentCount = await tx.bookingPhoto.count({ where: { bookingId: req.booking.id, photoType: "COMPLETION" } });
-      if (currentCount + files.length > 5) {
-        const error = new Error("Maksimal 5 foto bukti pekerjaan dapat diunggah per pesanan.");
-        error.status = 409;
-        throw error;
-      }
-      if (currentCount < 1) {
-        await tx.notification.create({
-          data: { userId: req.booking.customerId, title: "Bukti pekerjaan diunggah", message: "Mitra mengunggah foto bukti pekerjaan untuk pesanan Anda." }
+    const nowIso = new Date().toISOString();
+    const existingMap = new Map(
+      (Array.isArray(booking.checklistProgress) ? booking.checklistProgress : []).map((entry) => [entry.item, entry])
+    );
+    const nextProgress = baseItems.map((item) => {
+      const completed = completionByItem.has(item) ? completionByItem.get(item) : Boolean(existingMap.get(item)?.completed);
+      return {
+        item,
+        completed,
+        completedAt: completed ? (existingMap.get(item)?.completedAt || nowIso) : null
+      };
+    });
+    await tx.booking.update({ where: { id: booking.id }, data: { checklistProgress: nextProgress } });
+    return tx.booking.findUnique({ where: { id: booking.id }, include: bookingInclude });
+  });
+  await writeAudit({ actorId: req.user.id, action: "BOOKING_CHECKLIST_UPDATED", entityType: "Booking", entityId: req.params.id });
+  res.json({ booking: serializeBooking(updated, req.user), message: "Checklist pekerjaan diperbarui." });
+}));
+
+function bookingPhotoUploadMiddleware(photoType) {
+  const allowedStatuses = photoType === "BEFORE" ? ["ACCEPTED", "IN_PROGRESS"] : ["IN_PROGRESS"];
+  return [
+    asyncHandler(async (req, res, next) => {
+      const booking = await prisma.booking.findFirst({ where: { id: req.params.id, mitraId: req.user.id } });
+      if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+      if (!allowedStatuses.includes(booking.status)) {
+        return res.status(409).json({
+          message: photoType === "BEFORE"
+            ? "Foto sebelum pengerjaan hanya dapat diunggah setelah pesanan diterima atau sedang berlangsung."
+            : "Foto bukti pengerjaan hanya dapat diunggah saat pekerjaan berlangsung."
         });
       }
-      await tx.bookingPhoto.createMany({
-        data: files.map((file) => ({
-          bookingId: req.booking.id,
-          uploadedById: req.user.id,
-          photoType: "COMPLETION",
-          originalName: safeOriginalName(file.originalname),
-          storageKey: file.filename,
-          mimeType: file.mimetype,
-          size: file.size
-        }))
-      });
-      return tx.bookingPhoto.findMany({
-        where: { bookingId: req.booking.id, photoType: "COMPLETION", storageKey: { in: files.map((file) => file.filename) } },
-        select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true }
-      });
-    });
-    persisted = true;
-    res.status(201).json({
-      photos: photos.map((photo) => ({ ...photo, url: `/api/v1/bookings/${req.booking.id}/photos/${photo.id}` })),
-      message: "Foto bukti pekerjaan berhasil diunggah."
-    });
-  } finally {
-    if (!persisted) await removeUploadedFiles(files);
-  }
-}));
+      if (!booking.photoPermission) return res.status(403).json({ message: "Customer tidak memberikan izin untuk mengambil foto pekerjaan." });
+      req.booking = booking;
+      next();
+    }),
+    (req, res, next) => uploadBookingPhotos(req, res, next),
+    asyncHandler(async (req, res) => {
+      const files = req.files || [];
+      if (!files.length) return res.status(400).json({ message: "Pilih minimal satu foto bukti pekerjaan." });
+      let persisted = false;
+      try {
+        for (const file of files) {
+          if (!await validateFileSignature(file)) {
+            return res.status(400).json({ message: `Isi file ${safeOriginalName(file.originalname)} tidak sesuai dengan format gambar.` });
+          }
+        }
+        const photos = await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${req.booking.id}::uuid FOR UPDATE`;
+          const currentBooking = await tx.booking.findUnique({ where: { id: req.booking.id }, select: { status: true, photoPermission: true } });
+          if (!currentBooking || !allowedStatuses.includes(currentBooking.status)) {
+            throw Object.assign(new Error("Status pesanan tidak lagi mengizinkan unggahan foto ini."), { status: 409 });
+          }
+          if (!currentBooking.photoPermission) {
+            throw Object.assign(new Error("Customer tidak memberikan izin untuk mengambil foto pekerjaan."), { status: 403 });
+          }
+          const currentCount = await tx.bookingPhoto.count({ where: { bookingId: req.booking.id, photoType } });
+          if (currentCount + files.length > 5) {
+            throw Object.assign(new Error("Maksimal 5 foto untuk kategori ini dapat diunggah per pesanan."), { status: 409 });
+          }
+          if (currentCount < 1) {
+            await tx.notification.create({
+              data: {
+                userId: req.booking.customerId,
+                title: photoType === "BEFORE" ? "Foto sebelum pengerjaan diunggah" : "Foto hasil pengerjaan diunggah",
+                message: photoType === "BEFORE"
+                  ? "Mitra mengunggah foto kondisi awal sebelum pengerjaan."
+                  : "Mitra mengunggah foto bukti hasil pengerjaan untuk pesanan Anda."
+              }
+            });
+          }
+          await tx.bookingPhoto.createMany({
+            data: files.map((file) => ({
+              bookingId: req.booking.id,
+              uploadedById: req.user.id,
+              photoType,
+              originalName: safeOriginalName(file.originalname),
+              storageKey: file.filename,
+              mimeType: file.mimetype,
+              size: file.size
+            }))
+          });
+          return tx.bookingPhoto.findMany({
+            where: { bookingId: req.booking.id, photoType, storageKey: { in: files.map((file) => file.filename) } },
+            select: { id: true, photoType: true, originalName: true, mimeType: true, size: true, createdAt: true }
+          });
+        });
+        persisted = true;
+        res.status(201).json({
+          photos: photos.map((photo) => ({ ...photo, url: `/api/v1/bookings/${req.booking.id}/photos/${photo.id}` })),
+          message: photoType === "BEFORE" ? "Foto sebelum pengerjaan berhasil diunggah." : "Foto bukti pekerjaan berhasil diunggah."
+        });
+      } finally {
+        if (!persisted) await removeUploadedFiles(files);
+      }
+    })
+  ];
+}
+
+router.post("/:id/photos/before", authenticate, authorize("MITRA"), requireActiveAccount, ...bookingPhotoUploadMiddleware("BEFORE"));
+router.post("/:id/photos/after", authenticate, authorize("MITRA"), requireActiveAccount, ...bookingPhotoUploadMiddleware("AFTER"));
+router.post("/:id/photos/completion", authenticate, authorize("MITRA"), requireActiveAccount, ...bookingPhotoUploadMiddleware("COMPLETION"));
 
 router.get("/:id/photos/:photoId", authenticate, asyncHandler(async (req, res) => {
   if (!z.uuid().safeParse(req.params.id).success || !z.uuid().safeParse(req.params.photoId).success) {
@@ -590,7 +688,11 @@ router.get("/:id/photos/:photoId", authenticate, asyncHandler(async (req, res) =
   const isAdmin = req.user.role === "ADMIN";
   const isParticipant = [photo.booking.customerId, photo.booking.mitraId].includes(req.user.id);
   if (!isAdmin && !isParticipant) return res.status(403).json({ message: "Anda tidak memiliki akses ke foto pesanan ini." });
-  if (photo.photoType === "COMPLETION" && req.user.id === photo.booking.customerId
+  if (photo.photoType === "BEFORE" && req.user.id === photo.booking.customerId
+    && !["ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION", "COMPLETED"].includes(photo.booking.status)) {
+    return res.status(403).json({ message: "Foto awal belum tersedia untuk pesanan ini." });
+  }
+  if (["AFTER", "COMPLETION"].includes(photo.photoType) && req.user.id === photo.booking.customerId
     && !["AWAITING_CONFIRMATION", "COMPLETED"].includes(photo.booking.status)) {
     return res.status(403).json({ message: "Bukti pekerjaan belum tersedia untuk pesanan ini." });
   }
@@ -702,6 +804,62 @@ router.get("/:id/payment-proof", authenticate, asyncHandler(async (req, res) => 
   }).pipe(res);
 }));
 
+router.get("/:id/claims", authenticate, requireActiveAccount, asyncHandler(async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID pesanan tidak valid." });
+  const booking = await prisma.booking.findUnique({ where: { id: req.params.id }, select: { customerId: true, mitraId: true } });
+  if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
+  if (req.user.role !== "ADMIN" && booking.customerId !== req.user.id) {
+    return res.status(403).json({ message: "Anda tidak memiliki akses ke daftar klaim pesanan ini." });
+  }
+  const claims = await prisma.claim.findMany({
+    where: req.user.role === "CUSTOMER"
+      ? { bookingId: req.params.id, customerId: req.user.id }
+      : { bookingId: req.params.id },
+    orderBy: { createdAt: "desc" }
+  });
+  res.json({ claims });
+}));
+
+router.post("/:id/claims/:claimId/appeal", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success || !z.uuid().safeParse(req.params.claimId).success) {
+    return res.status(400).json({ message: "ID pesanan atau klaim tidak valid." });
+  }
+  const input = z.object({
+    reason: z.string().trim().min(10, "Alasan banding minimal 10 karakter.").max(1000)
+  }).strict().parse(req.body);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${req.params.id}::uuid FOR UPDATE`;
+    const claim = await tx.claim.findFirst({
+      where: { id: req.params.claimId, bookingId: req.params.id, customerId: req.user.id }
+    });
+    if (!claim) throw Object.assign(new Error("Klaim tidak ditemukan."), { status: 404 });
+    if (!["RESOLVED", "CANCELLED"].includes(claim.status)) {
+      throw Object.assign(new Error("Banding hanya dapat diajukan untuk klaim yang sudah diputuskan."), { status: 409 });
+    }
+    const appeal = await tx.claim.update({
+      where: { id: claim.id },
+      data: {
+        status: "APPEAL",
+        resolution: `${claim.resolution ? `${claim.resolution}\n` : ""}Banding Customer: ${input.reason}`
+      }
+    });
+    const admins = await tx.user.findMany({ where: { role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
+    if (admins.length) {
+      await tx.notification.createMany({
+        data: admins.map(({ id }) => ({
+          userId: id,
+          title: `Banding klaim ${claim.code}`,
+          message: `Customer mengajukan banding atas keputusan klaim ${claim.code}.`
+        }))
+      });
+    }
+    return appeal;
+  });
+  await writeAudit({ actorId: req.user.id, action: "CLAIM_APPEAL", entityType: "Claim", entityId: updated.id, details: updated.code });
+  res.json({ claim: updated, message: `Banding untuk klaim ${updated.code} berhasil dikirim.` });
+}));
+
 router.post("/:id/claim", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
   if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID pesanan tidak valid." });
   const input = z.object({
@@ -725,9 +883,20 @@ router.post("/:id/claim", authenticate, authorize("CUSTOMER"), requireActiveAcco
       throw claimError(409, "Batas waktu pengajuan klaim pesanan telah berakhir.");
     }
     const code = `GR-${randomBytes(4).toString("hex").toUpperCase()}`;
-    return tx.claim.create({
+    const created = await tx.claim.create({
       data: { code, bookingId: booking.id, customerId: req.user.id, type: input.type, description: input.description }
     });
+    const admins = await tx.user.findMany({ where: { role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
+    if (admins.length) {
+      await tx.notification.createMany({
+        data: admins.map(({ id }) => ({
+          userId: id,
+          title: `Klaim baru ${code}`,
+          message: `Customer mengajukan klaim ${input.type} dengan kode ${code}.`
+        }))
+      });
+    }
+    return created;
   });
   await writeAudit({ actorId: req.user.id, action: "CLAIM_CREATED", entityType: "Claim", entityId: claim.id, details: claim.code });
   res.status(201).json({ claim, message: `Klaim berhasil diajukan dengan kode ${claim.code}.` });
@@ -735,6 +904,10 @@ router.post("/:id/claim", authenticate, authorize("CUSTOMER"), requireActiveAcco
 
 router.patch("/:id/confirm", authenticate, authorize("CUSTOMER"), requireActiveAccount, asyncHandler(async (req, res) => {
   if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID pesanan tidak valid." });
+  const input = z.object({
+    inspectionConfirmed: z.boolean().optional().default(true),
+    inspectionNote: z.string().trim().max(500).optional()
+  }).parse(req.body || {});
   const booking = await prisma.booking.findFirst({ where: { id: req.params.id, customerId: req.user.id } });
   if (!booking) return res.status(404).json({ message: "Pesanan tidak ditemukan." });
   if (booking.status !== "AWAITING_CONFIRMATION") return res.status(409).json({ message: "Pesanan belum menunggu konfirmasi." });
@@ -747,7 +920,15 @@ router.patch("/:id/confirm", authenticate, authorize("CUSTOMER"), requireActiveA
       error.status = 409;
       throw error;
     }
-    await tx.booking.update({ where: { id: booking.id }, data: { status: "COMPLETED" } });
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: "COMPLETED",
+        inspectionConfirmed: input.inspectionConfirmed,
+        inspectionAt: new Date(),
+        ...(input.inspectionNote ? { inspectionNote: input.inspectionNote } : {})
+      }
+    });
     await tx.bookingStatusHistory.create({ data: { bookingId: booking.id, status: "COMPLETED", changedById: req.user.id, note: "Dikonfirmasi selesai oleh customer." } });
     if (booking.mitraId) {
       const wallet = await tx.mitraWallet.upsert({
@@ -799,7 +980,10 @@ router.patch("/:id/cancel", authenticate, authorize("CUSTOMER"), requireActiveAc
       error.status = 409;
       throw error;
     }
-    await tx.booking.update({ where: { id: booking.id }, data: { status: "CANCELLED" } });
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: { status: "CANCELLED", matchingNextOfferAt: null, matchingStoppedReason: "CANCELLED" }
+    });
     await tx.bookingOffer.updateMany({
       where: { bookingId: booking.id, status: "PENDING" },
       data: { status: "EXPIRED", respondedAt: new Date() }

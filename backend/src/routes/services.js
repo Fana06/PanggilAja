@@ -8,16 +8,24 @@ import { calculateBaseTariff, roundTransportationFee } from "../utils/pricing.js
 import { cleaningTitleKeywords } from "../utils/cleaningScope.js";
 import { serviceInput, serviceUpdateInput } from "../utils/serviceValidation.js";
 import { requireUuidParams } from "../utils/params.js";
+import { provisionDefaultAddons } from "../utils/defaultAddons.js";
 
 const router = Router();
-requireUuidParams(router, { id: "ID layanan atau add-on tidak valid." });
+requireUuidParams(router, { id: "ID layanan, kategori, atau add-on tidak valid." });
 
 export { calculateBaseTariff, roundTransportationFee };
 const cleaningServiceFilter = () => ({
-  category: { is: { slug: "kebersihan" } },
+  category: { is: { isActive: true } },
   OR: cleaningTitleKeywords.map((keyword) => ({
     title: { contains: keyword, mode: "insensitive" }
   }))
+});
+
+const categorySchema = z.object({
+  name: z.string().trim().min(2, "Nama kategori minimal 2 karakter.").max(60),
+  slug: z.string().trim().min(2).max(60).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug hanya boleh huruf kecil, angka, dan tanda hubung."),
+  icon: z.string().trim().min(1).max(16).default("✦"),
+  isActive: z.boolean().optional().default(true)
 });
 
 const decimalNumber = z.coerce.number().min(0).max(100000000);
@@ -41,8 +49,72 @@ function serializeService(service) {
 }
 
 router.get("/categories", asyncHandler(async (req, res) => {
-  const category = await prisma.serviceCategory.findUnique({ where: { slug: "kebersihan" } });
-  res.json({ categories: category ? [category] : [] });
+  const categories = await prisma.serviceCategory.findMany({
+    where: { isActive: true },
+    orderBy: { name: "asc" }
+  });
+  res.json({ categories });
+}));
+
+router.get("/categories/admin", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const categories = await prisma.serviceCategory.findMany({
+    include: { _count: { select: { services: true } } },
+    orderBy: { createdAt: "asc" }
+  });
+  res.json({ categories });
+}));
+
+router.post("/categories", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const input = categorySchema.parse(req.body);
+  const duplicate = await prisma.serviceCategory.findFirst({
+    where: { OR: [{ name: { equals: input.name, mode: "insensitive" } }, { slug: input.slug }] }
+  });
+  if (duplicate) return res.status(409).json({ message: "Nama atau slug kategori sudah digunakan." });
+  const category = await prisma.serviceCategory.create({
+    data: input,
+    include: { _count: { select: { services: true } } }
+  });
+  await writeAudit({ actorId: req.user.id, action: "CATEGORY_CREATED", entityType: "ServiceCategory", entityId: category.id, details: category.name });
+  res.status(201).json({ category, message: "Kategori layanan berhasil ditambahkan." });
+}));
+
+router.patch("/categories/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const input = categorySchema.partial().refine((data) => Object.keys(data).length > 0, "Tambahkan perubahan kategori.").parse(req.body);
+  const existing = await prisma.serviceCategory.findUnique({ where: { id: req.params.id } });
+  if (!existing) return res.status(404).json({ message: "Kategori tidak ditemukan." });
+  if (input.name || input.slug) {
+    const duplicate = await prisma.serviceCategory.findFirst({
+      where: {
+        id: { not: existing.id },
+        OR: [
+          ...(input.name ? [{ name: { equals: input.name, mode: "insensitive" } }] : []),
+          ...(input.slug ? [{ slug: input.slug }] : [])
+        ]
+      }
+    });
+    if (duplicate) return res.status(409).json({ message: "Nama atau slug kategori sudah digunakan." });
+  }
+  const category = await prisma.serviceCategory.update({
+    where: { id: existing.id },
+    data: input,
+    include: { _count: { select: { services: true } } }
+  });
+  await writeAudit({ actorId: req.user.id, action: "CATEGORY_UPDATED", entityType: "ServiceCategory", entityId: category.id, details: category.name });
+  res.json({ category, message: "Kategori layanan berhasil diperbarui." });
+}));
+
+router.delete("/categories/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const existing = await prisma.serviceCategory.findUnique({
+    where: { id: req.params.id },
+    include: { _count: { select: { services: true } } }
+  });
+  if (!existing) return res.status(404).json({ message: "Kategori tidak ditemukan." });
+  if (existing._count.services > 0) {
+    return res.status(409).json({ message: "Kategori masih digunakan oleh layanan aktif/lama. Nonaktifkan kategori alih-alih menghapusnya." });
+  }
+  await prisma.serviceCategory.delete({ where: { id: existing.id } });
+  await writeAudit({ actorId: req.user.id, action: "CATEGORY_DELETED", entityType: "ServiceCategory", entityId: existing.id, details: existing.name });
+  res.json({ message: "Kategori berhasil dihapus." });
 }));
 
 router.get("/", asyncHandler(async (req, res) => {
@@ -76,17 +148,34 @@ router.get("/", asyncHandler(async (req, res) => {
 }));
 
 router.get("/admin", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
-  const [services, addons] = await Promise.all([
+  const [services, addons, categories] = await Promise.all([
     prisma.service.findMany({
-      where: cleaningServiceFilter(),
+      where: {
+        OR: cleaningTitleKeywords.map((keyword) => ({ title: { contains: keyword, mode: "insensitive" } }))
+      },
       include: { category: true },
       orderBy: { createdAt: "desc" }
     }),
-    prisma.serviceAddon.findMany({ orderBy: { createdAt: "asc" } })
+    prisma.serviceAddon.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.serviceCategory.findMany({
+      include: { _count: { select: { services: true } } },
+      orderBy: { createdAt: "asc" }
+    })
   ]);
   res.json({
     services: services.map(serializeService),
-    addons: addons.map((addon) => ({ ...addon, unitPrice: toNumber(addon.unitPrice), additionalPrice: toNumber(addon.additionalPrice) }))
+    addons: addons.map((addon) => ({ ...addon, unitPrice: toNumber(addon.unitPrice), additionalPrice: toNumber(addon.additionalPrice) })),
+    categories
+  });
+}));
+
+router.post("/addons/provision-defaults", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
+  const result = await provisionDefaultAddons(prisma, { actorId: req.user.id });
+  res.json({
+    ...result,
+    message: result.created.length
+      ? `${result.created.length} add-on standar berhasil diaktifkan.`
+      : "Semua add-on standar sudah tersedia di katalog."
   });
 }));
 
@@ -143,7 +232,10 @@ router.post("/addons", authenticate, authorize("ADMIN"), requireActiveAccount, a
 
 router.post("/", authenticate, authorize("ADMIN"), requireActiveAccount, asyncHandler(async (req, res) => {
   const input = serviceInput.parse(req.body);
-  const category = await getCleaningCategory();
+  const category = input.categoryId
+    ? await prisma.serviceCategory.findUnique({ where: { id: input.categoryId } })
+    : await getCleaningCategory();
+  if (!category) return res.status(404).json({ message: "Kategori layanan tidak ditemukan." });
   const basePrice = input.basePrice ?? 12500;
   const areaRate = input.areaRate ?? 2500;
   const roundingIncrement = input.roundingIncrement ?? 500;
@@ -171,15 +263,30 @@ router.patch("/:id", authenticate, authorize("ADMIN"), requireActiveAccount, asy
   if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID layanan tidak valid." });
   const input = serviceUpdateInput.parse(req.body);
   const existing = await prisma.service.findFirst({
-    where: { id: req.params.id, ...cleaningServiceFilter() }
+    where: {
+      id: req.params.id,
+      OR: cleaningTitleKeywords.map((keyword) => ({ title: { contains: keyword, mode: "insensitive" } }))
+    }
   });
   if (!existing) return res.status(404).json({ message: "Konfigurasi layanan tidak ditemukan." });
+  if (input.categoryId) {
+    const category = await prisma.serviceCategory.findUnique({ where: { id: input.categoryId } });
+    if (!category) return res.status(404).json({ message: "Kategori layanan tidak ditemukan." });
+  }
   const basePrice = input.basePrice ?? toNumber(existing.basePrice);
   const areaRate = input.areaRate ?? toNumber(existing.areaRate);
   const roundingIncrement = input.roundingIncrement ?? toNumber(existing.roundingIncrement);
   const service = await prisma.service.update({
     where: { id: existing.id },
-    data: { ...input, title: input.title ?? existing.title, basePrice, areaRate, roundingIncrement, price: basePrice },
+    data: {
+      ...input,
+      title: input.title ?? existing.title,
+      categoryId: input.categoryId ?? existing.categoryId,
+      basePrice,
+      areaRate,
+      roundingIncrement,
+      price: basePrice
+    },
     include: { category: true }
   });
   await writeAudit({ actorId: req.user.id, action: "SERVICE_UPDATED", entityType: "Service", entityId: service.id, details: service.title });
@@ -191,7 +298,10 @@ router.delete("/:id", authenticate, authorize("ADMIN"), requireActiveAccount, as
   const result = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "services" WHERE "id" = ${req.params.id}::uuid FOR UPDATE`;
     const existing = await tx.service.findFirst({
-      where: { id: req.params.id, ...cleaningServiceFilter() }
+      where: {
+        id: req.params.id,
+        OR: cleaningTitleKeywords.map((keyword) => ({ title: { contains: keyword, mode: "insensitive" } }))
+      }
     });
     if (!existing) return null;
     const bookingCount = await tx.booking.count({ where: { serviceId: existing.id } });

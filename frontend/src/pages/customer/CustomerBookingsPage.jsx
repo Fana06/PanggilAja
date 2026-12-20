@@ -178,6 +178,9 @@ export default function CustomerBookingsPage() {
   const [busyId, setBusyId] = useState(null);
   const [reviewing, setReviewing] = useState(null);
   const [claiming, setClaiming] = useState(null);
+  const [appealingClaim, setAppealingClaim] = useState(null);
+  const [appealReason, setAppealReason] = useState("");
+  const [inspectionNote, setInspectionNote] = useState("");
   const [actionToConfirm, setActionToConfirm] = useState(null);
   const [paymentFiles, setPaymentFiles] = useState({});
   const [paymentErrors, setPaymentErrors] = useState({});
@@ -208,11 +211,32 @@ export default function CustomerBookingsPage() {
     try { await load(); } catch (err) { error(`Daftar pesanan belum diperbarui. ${err.message}`); }
   };
 
-  const act = async (booking, endpoint) => {
+  const act = async (booking, endpoint, extraBody = {}) => {
     setBusyId(booking.id); clearFeedback();
     try {
-      const result = await api(`/bookings/${booking.id}/${endpoint}`, { method: "PATCH", body: {} });
+      const result = await api(`/bookings/${booking.id}/${endpoint}`, { method: "PATCH", body: extraBody });
       setActionToConfirm(null);
+      setInspectionNote("");
+      await afterChange(result.message);
+    } catch (err) { error(err.message); }
+    finally { setBusyId(null); }
+  };
+
+  const submitAppeal = async (event) => {
+    event.preventDefault();
+    if (!appealingClaim) return;
+    if (appealReason.trim().length < 10) {
+      error("Alasan banding minimal 10 karakter.");
+      return;
+    }
+    setBusyId(appealingClaim.bookingId); clearFeedback();
+    try {
+      const result = await api(`/bookings/${appealingClaim.bookingId}/claims/${appealingClaim.claim.id}/appeal`, {
+        method: "POST",
+        body: { reason: appealReason.trim() }
+      });
+      setAppealingClaim(null);
+      setAppealReason("");
       await afterChange(result.message);
     } catch (err) { error(err.message); }
     finally { setBusyId(null); }
@@ -270,14 +294,57 @@ export default function CustomerBookingsPage() {
             <div><dt>Jadwal</dt><dd>{formatDate(booking.scheduledAt, true)}</dd></div>
             <div><dt>Total</dt><dd className="customer-booking-price">{formatCurrency(booking.totalPrice)}</dd></div>
             <div className="wide"><dt>Lokasi</dt><dd>{booking.serviceAddress}<span>{booking.serviceCity}</span></dd></div>
-            <div className="wide"><dt>Mitra</dt><dd>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name || "Menunggu Mitra menerima"}<span>{!booking.mitra ? "Penawaran dikirim kepada Mitra yang cocok."
-              : booking.mitra.phone || (booking.contactVisible ? "Mitra belum mencantumkan nomor telepon." : "Kontak tampil setelah Mitra menerima pesanan.")}</span></dd></div>
+            <div className="wide"><dt>Mitra</dt><dd>{booking.mitra?.mitraProfile?.businessName || booking.mitra?.name || (booking.status === "CANCELLED" ? "Tidak ada Mitra (pesanan dibatalkan)" : booking.status === "EXPIRED" ? "Tidak ada Mitra (pesanan kedaluwarsa)" : "Menunggu Mitra menerima")}<span>{booking.status === "CANCELLED"
+              ? "Pesanan dibatalkan sebelum layanan dijalankan."
+              : booking.status === "EXPIRED"
+                ? "Jadwal pesanan telah lewat sebelum Mitra menerima penawaran."
+                : !booking.mitra
+                  ? "Penawaran dikirim kepada Mitra yang cocok."
+                  : booking.mitra.phone || (booking.contactVisible ? "Mitra belum mencantumkan nomor telepon." : "Kontak tampil setelah Mitra menerima pesanan.")}</span></dd></div>
           </dl>
           {booking.notes && <div className="booking-note"><small>Catatan</small><p>{booking.notes}</p></div>}
 
-          {["AWAITING_CONFIRMATION", "COMPLETED"].includes(booking.status) && booking.photos?.some((photo) => photo.photoType === "COMPLETION") && <section className="booking-evidence">
-            <h3>Bukti pekerjaan dari Mitra</h3>
-            <div className="booking-evidence-grid">{booking.photos.filter((photo) => photo.photoType === "COMPLETION").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Bukti pekerjaan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
+          {Array.isArray(booking.checklistProgress) && booking.checklistProgress.length > 0 && ["IN_PROGRESS", "AWAITING_CONFIRMATION", "COMPLETED"].includes(booking.status) && (
+            <section className="booking-checklist" aria-label="Progres checklist pekerjaan">
+              <h3>Checklist layanan ({booking.checklistProgress.filter((c) => c.completed).length}/{booking.checklistProgress.length} selesai)</h3>
+              <ul className="checklist-readonly-list">
+                {booking.checklistProgress.map((entry) => (
+                  <li key={entry.item} className={entry.completed ? "done" : ""}>
+                    <span>{entry.completed ? "✓" : "○"}</span> {entry.item}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {["ACCEPTED", "IN_PROGRESS", "AWAITING_CONFIRMATION", "COMPLETED"].includes(booking.status) && booking.photos?.some((photo) => photo.photoType === "BEFORE") && <section className="booking-evidence">
+            <h3>Foto sebelum pengerjaan</h3>
+            <div className="booking-evidence-grid">{booking.photos.filter((photo) => photo.photoType === "BEFORE").map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Foto sebelum: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
+          </section>}
+
+          {["AWAITING_CONFIRMATION", "COMPLETED"].includes(booking.status) && booking.photos?.some((photo) => ["AFTER", "COMPLETION"].includes(photo.photoType)) && <section className="booking-evidence">
+            <h3>Foto hasil / sesudah pengerjaan</h3>
+            <div className="booking-evidence-grid">{booking.photos.filter((photo) => ["AFTER", "COMPLETION"].includes(photo.photoType)).map((photo) => <a href={photo.url} target="_blank" rel="noreferrer" key={photo.id}><img src={photo.url} alt={`Bukti pekerjaan: ${photo.originalName}`} /><span>{photo.originalName}</span></a>)}</div>
+          </section>}
+
+          {booking.inspectionNote && <div className="booking-note"><small>Catatan inspeksi</small><p>{booking.inspectionNote}</p></div>}
+
+          {booking.claims?.length > 0 && <section className="booking-claims-list" aria-label="Daftar klaim pesanan">
+            {booking.claims.map((claim) => (
+              <div key={claim.id} className="booking-note">
+                <div className="booking-card-heading">
+                  <small>Klaim {claim.code} · {claim.type}</small>
+                  <StatusBadge status={claim.status} />
+                </div>
+                <p>{claim.description}</p>
+                {claim.resolution && <p><small>Keputusan Admin: </small>{claim.resolution}</p>}
+                {["RESOLVED", "CANCELLED"].includes(claim.status) && (
+                  <div style={{ marginTop: 8 }}>
+                    <Button variant="secondary" size="small" onClick={() => { clearFeedback(); setAppealingClaim({ bookingId: booking.id, claim }); setAppealReason(""); }}>Ajukan Banding</Button>
+                  </div>
+                )}
+              </div>
+            ))}
           </section>}
 
           {["PENDING", "ACCEPTED"].includes(booking.status) && <section className="customer-payment-box">
@@ -323,10 +390,46 @@ export default function CustomerBookingsPage() {
       danger={actionToConfirm.endpoint === "cancel"}
       busy={busyId === actionToConfirm.booking.id}
       errorMessage={feedback?.type === "error" ? feedback.message : null}
-      onCancel={() => { setActionToConfirm(null); clearFeedback(); }}
-      onConfirm={() => act(actionToConfirm.booking, actionToConfirm.endpoint)}
-    />}
+      onCancel={() => { setActionToConfirm(null); setInspectionNote(""); clearFeedback(); }}
+      onConfirm={() => act(
+        actionToConfirm.booking,
+        actionToConfirm.endpoint,
+        actionToConfirm.endpoint === "confirm"
+          ? { inspectionConfirmed: true, ...(inspectionNote.trim() ? { inspectionNote: inspectionNote.trim() } : {}) }
+          : {}
+      )}
+    >
+      {actionToConfirm.endpoint === "confirm" && (
+        <label className="field-label" style={{ marginTop: 12 }}>
+          <span>Catatan inspeksi bersama <span className="field-optional">(opsional)</span></span>
+          <textarea
+            rows={2}
+            maxLength={500}
+            value={inspectionNote}
+            onChange={(event) => setInspectionNote(event.target.value)}
+            placeholder="Contoh: kondisi kamar sudah dicek dan sesuai checklist."
+          />
+        </label>
+      )}
+    </ConfirmDialog>}
     {reviewing && <ReviewDialog booking={reviewing} onClose={() => setReviewing(null)} onSubmitted={(message) => { setReviewing(null); afterChange(message); }} />}
     {claiming && <ClaimDialog booking={claiming} onClose={() => setClaiming(null)} onSubmitted={(message) => { setClaiming(null); afterChange(message); }} />}
+    {appealingClaim && <div className="modal-backdrop customer-sheet-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && busyId !== appealingClaim.bookingId) setAppealingClaim(null); }}>
+      <section className="modal-card customer-sheet" role="dialog" aria-modal="true" aria-labelledby="appeal-dialog-title">
+        <div className="modal-header"><div><div className="eyebrow">BANDING KLAIM</div><h2 id="appeal-dialog-title">Banding Klaim {appealingClaim.claim.code}</h2></div><button type="button" className="close-button" aria-label="Tutup formulir banding" onClick={() => setAppealingClaim(null)} disabled={busyId === appealingClaim.bookingId}>×</button></div>
+        <form className="customer-sheet-form" onSubmit={submitAppeal}>
+          <div className="customer-sheet-body form-stack">
+            <label className="field-label">
+              <span>Alasan banding <span className="required-indicator">*</span></span>
+              <textarea rows={4} maxLength={1000} value={appealReason} onChange={(e) => setAppealReason(e.target.value)} placeholder="Jelaskan alasan pengajuan banding (minimal 10 karakter)..." required />
+            </label>
+          </div>
+          <div className="customer-sheet-footer">
+            <Button variant="secondary" onClick={() => setAppealingClaim(null)} disabled={busyId === appealingClaim.bookingId}>Batal</Button>
+            <Button type="submit" loading={busyId === appealingClaim.bookingId}>Kirim Banding</Button>
+          </div>
+        </form>
+      </section>
+    </div>}
   </>;
 }

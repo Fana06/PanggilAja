@@ -84,6 +84,7 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
   };
 
   useEffect(() => {
+    window.dispatchEvent(new CustomEvent("panggilaja:modal-open"));
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const visualViewport = window.visualViewport;
@@ -212,11 +213,11 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
 
           <fieldset className="booking-section">
             <legend><span>1</span>Lokasi layanan</legend>
-            <label className="field-label" data-field="serviceAddress">Alamat lengkap <span className="required-indicator">*</span>
+            <label className="field-label" data-field="serviceAddress"><span>Alamat lengkap <span className="required-indicator">*</span></span>
               <textarea rows={2} maxLength={300} value={form.serviceAddress} onChange={(e) => update({ serviceAddress: e.target.value })} placeholder="Contoh: Jl. Kaliurang Km 5 No. 12, RT 03/RW 04" autoComplete="street-address" {...inputProps("serviceAddress")} />
               <FieldError id="booking-serviceAddress-error" message={showError("serviceAddress")} />
             </label>
-            <label className="field-label" data-field="serviceCity">Kota / Kabupaten <span className="required-indicator">*</span>
+            <label className="field-label" data-field="serviceCity"><span>Kota / Kabupaten <span className="required-indicator">*</span></span>
               <input value={form.serviceCity} onChange={(e) => update({ serviceCity: e.target.value })} placeholder="Contoh: Yogyakarta" maxLength={80} autoComplete="address-level2" {...inputProps("serviceCity")} />
               <FieldError id="booking-serviceCity-error" message={showError("serviceCity")} />
             </label>
@@ -225,17 +226,17 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
           <fieldset className="booking-section">
             <legend><span>2</span>Detail ruangan</legend>
             <div className="booking-grid-two">
-              <label className="field-label" data-field="roomLength">Panjang kamar <span className="required-indicator">*</span>
+              <label className="field-label" data-field="roomLength"><span>Panjang kamar <span className="required-indicator">*</span></span>
                 <span className="input-suffix"><input type="number" inputMode="decimal" min="1" max="100" step="0.1" value={form.roomLength} onChange={(e) => update({ roomLength: e.target.value })} placeholder="4" {...inputProps("roomLength")} /><span>m</span></span>
                 <FieldError id="booking-roomLength-error" message={showError("roomLength")} />
               </label>
-              <label className="field-label" data-field="roomWidth">Lebar kamar <span className="required-indicator">*</span>
+              <label className="field-label" data-field="roomWidth"><span>Lebar kamar <span className="required-indicator">*</span></span>
                 <span className="input-suffix"><input type="number" inputMode="decimal" min="1" max="100" step="0.1" value={form.roomWidth} onChange={(e) => update({ roomWidth: e.target.value })} placeholder="3" {...inputProps("roomWidth")} /><span>m</span></span>
                 <FieldError id="booking-roomWidth-error" message={showError("roomWidth")} />
               </label>
             </div>
             {roomArea > 0 && !errors.roomLength && !errors.roomWidth && <small className="booking-area-note">Luas ruangan: <strong>{roomArea.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m²</strong></small>}
-            <label className="field-label" data-field="transportationDistance">Jarak lokasi dari Mitra <span className="required-indicator">*</span>
+            <label className="field-label" data-field="transportationDistance"><span>Jarak lokasi dari Mitra <span className="required-indicator">*</span></span>
               <span className="input-suffix"><input type="number" inputMode="decimal" min="0" max="1000" step="0.1" value={form.transportationDistance} onChange={(e) => update({ transportationDistance: e.target.value })} placeholder="0" {...inputProps("transportationDistance")} /><span>km</span></span>
               <small className="booking-field-hint">Gratis ongkos untuk 2 km pertama, selanjutnya Rp2.000/km.</small>
               <FieldError id="booking-transportationDistance-error" message={showError("transportationDistance")} />
@@ -256,13 +257,13 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
 
           <fieldset className="booking-section">
             <legend><span>4</span>Preferensi</legend>
-            <label className="field-label" data-field="genderPreference">Preferensi gender Mitra <span className="required-indicator">*</span>
+            <label className="field-label" data-field="genderPreference"><span>Preferensi gender Mitra <span className="required-indicator">*</span></span>
               <select value={form.genderPreference} onChange={(e) => { update({ genderPreference: e.target.value }); touch("genderPreference"); }} {...inputProps("genderPreference")}><option value="">Pilih preferensi</option><option value="ANY">Tidak ada preferensi</option><option value="MALE">Mitra laki-laki</option><option value="FEMALE">Mitra perempuan</option></select>
               <FieldError id="booking-genderPreference-error" message={showError("genderPreference")} />
             </label>
 
             <div className="booking-choice-group" data-field="photoPermission" role="radiogroup" aria-labelledby="photo-permission-label">
-              <span className="field-label" id="photo-permission-label">Izin Mitra memfoto hasil pekerjaan <span className="required-indicator">*</span></span>
+              <span className="field-label" id="photo-permission-label"><span>Izin Mitra memfoto hasil pekerjaan <span className="required-indicator">*</span></span></span>
               <div className="booking-choice-cards">
                 <label className={`booking-choice ${form.photoPermission === true ? "selected" : ""}`}><input type="radio" name="photoPermission" checked={form.photoPermission === true} onChange={() => { update({ photoPermission: true }); touch("photoPermission"); }} /><span><strong>Boleh difoto</strong><small>Bukti pekerjaan dikirim ke Anda</small></span></label>
                 <label className={`booking-choice ${form.photoPermission === false ? "selected" : ""}`}><input type="radio" name="photoPermission" checked={form.photoPermission === false} onChange={() => { update({ photoPermission: false }); touch("photoPermission"); }} /><span><strong>Tidak boleh</strong><small>Privasi ruangan lebih terjaga</small></span></label>
@@ -271,7 +272,7 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
             </div>
 
             {addons.length > 0 && <div className="booking-addons" data-field="addons">
-              <span className="field-label">Layanan tambahan <span className="field-optional">(opsional)</span></span>
+              <span className="field-label"><span>Layanan tambahan <span className="field-optional">(opsional)</span></span></span>
               {addons.map((addon) => {
                 const quantity = Number(form.addons[addon.key] || 0);
                 return <div className={`booking-addon ${quantity > 0 ? "selected" : ""}`} key={addon.key}>
@@ -286,7 +287,7 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
               <FieldError id="booking-addons-error" message={errors.addons} />
             </div>}
 
-            <label className="field-label" data-field="notes">Catatan untuk Mitra <span className="field-optional">(opsional)</span>
+            <label className="field-label" data-field="notes"><span>Catatan untuk Mitra <span className="field-optional">(opsional)</span></span>
               <textarea rows={3} maxLength={1000} value={form.notes} onChange={(e) => update({ notes: e.target.value })} placeholder="Contoh: ada hewan peliharaan, parkir di depan pagar hijau..." />
               <small className="booking-char-count">{form.notes.length}/1000</small>
             </label>

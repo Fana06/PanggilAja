@@ -10,9 +10,15 @@ import {
 } from "../utils/mitraRequirements.js";
 import { mitraIsAvailable, mitraMatchesBooking } from "../utils/bookingMatching.js";
 import { requireUuidParams } from "../utils/params.js";
+import { AUDIT_LOG_PAGE_SIZE, auditLogQuerySchema, buildAuditLogWhere } from "../utils/auditLogQuery.js";
 
 const router = Router();
-requireUuidParams(router, { id: "ID tidak valid.", userId: "ID pengguna tidak valid.", bookingId: "ID pesanan tidak valid." });
+requireUuidParams(router, {
+  id: "ID tidak valid.",
+  userId: "ID pengguna tidak valid.",
+  bookingId: "ID pesanan tidak valid.",
+  mitraId: "ID mitra tidak valid."
+});
 router.use(authenticate, authorize("ADMIN"), requireActiveAccount);
 
 router.get("/stats", asyncHandler(async (req, res) => {
@@ -327,15 +333,260 @@ router.patch("/claims/:id/decision", asyncHandler(async (req, res) => {
   const claim = await prisma.claim.findUnique({ where: { id: req.params.id } });
   if (!claim) return res.status(404).json({ message: "Klaim tidak ditemukan." });
   const status = input.decision === "RESOLVE" ? "RESOLVED" : input.decision === "APPEAL" ? "APPEAL" : "CANCELLED";
-  if (claim.status !== "OPEN") return res.status(409).json({ message: "Klaim sudah diproses." });
-  const updateResult = await prisma.claim.updateMany({
-    where: { id: claim.id, status: "OPEN" },
-    data: { status, resolution: input.resolution }
+  if (!["OPEN", "APPEAL"].includes(claim.status)) return res.status(409).json({ message: "Klaim sudah diproses." });
+
+  const statusText = status === "RESOLVED" ? "diselesaikan" : status === "APPEAL" ? "dalam proses banding" : "dibatalkan";
+  const updated = await prisma.$transaction(async (tx) => {
+    const updateResult = await tx.claim.updateMany({
+      where: { id: claim.id, status: { in: ["OPEN", "APPEAL"] } },
+      data: { status, resolution: input.resolution }
+    });
+    if (updateResult.count !== 1) return null;
+    await tx.notification.create({
+      data: {
+        userId: claim.customerId,
+        title: `Keputusan klaim ${claim.code}`,
+        message: `Klaim ${claim.code} ${statusText}: ${input.resolution}`
+      }
+    });
+    return tx.claim.findUnique({ where: { id: claim.id } });
   });
-  if (updateResult.count !== 1) return res.status(409).json({ message: "Klaim sudah diproses." });
-  const updated = await prisma.claim.findUnique({ where: { id: claim.id } });
+  if (!updated) return res.status(409).json({ message: "Klaim sudah diproses." });
   await writeAudit({ actorId: req.user.id, action: `CLAIM_${status}`, entityType: "Claim", entityId: claim.id, details: claim.code });
   res.json({ claim: updated, message: "Keputusan klaim berhasil disimpan." });
+}));
+
+const ADMIN_PAGE_SIZE = 20;
+
+router.get("/wallets", asyncHandler(async (req, res) => {
+  const input = z.object({
+    q: z.string().trim().max(100).optional().default(""),
+    page: z.coerce.number().int().min(1).max(10000).default(1)
+  }).parse(req.query);
+
+  const where = {
+    role: "MITRA",
+    ...(input.q ? {
+      OR: [
+        { name: { contains: input.q, mode: "insensitive" } },
+        { email: { contains: input.q, mode: "insensitive" } },
+        { mitraProfile: { is: { businessName: { contains: input.q, mode: "insensitive" } } } }
+      ]
+    } : {})
+  };
+
+  const [mitras, total] = await Promise.all([
+    prisma.user.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (input.page - 1) * ADMIN_PAGE_SIZE,
+      take: ADMIN_PAGE_SIZE,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        status: true,
+        mitraProfile: { select: { businessName: true, verificationStatus: true, isAvailable: true } },
+        payoutAccount: { select: { bankName: true, accountNumber: true, accountHolder: true } },
+        wallet: { select: { id: true, balance: true, updatedAt: true } }
+      }
+    }),
+    prisma.user.count({ where })
+  ]);
+
+  const mitraIds = mitras.map((m) => m.id);
+  const walletIds = mitras.map((m) => m.wallet?.id).filter(Boolean);
+  const [earningsByWallet, pendingWithdrawals, paidWithdrawals] = await Promise.all([
+    walletIds.length
+      ? prisma.mitraWalletLedger.groupBy({
+          by: ["walletId"],
+          where: { walletId: { in: walletIds }, type: "EARNING" },
+          _sum: { amount: true },
+          _count: { _all: true }
+        })
+      : [],
+    mitraIds.length
+      ? prisma.mitraWithdrawal.groupBy({
+          by: ["mitraId", "balanceReserved"],
+          where: { mitraId: { in: mitraIds }, status: "PENDING" },
+          _sum: { amount: true },
+          _count: { _all: true }
+        })
+      : [],
+    mitraIds.length
+      ? prisma.mitraWithdrawal.groupBy({
+          by: ["mitraId"],
+          where: { mitraId: { in: mitraIds }, status: "PAID" },
+          _sum: { amount: true },
+          _count: { _all: true }
+        })
+      : []
+  ]);
+
+  const earningMap = new Map(earningsByWallet.map((row) => [row.walletId, toNumber(row._sum.amount) || 0]));
+  const paidMap = new Map(paidWithdrawals.map((row) => [row.mitraId, toNumber(row._sum.amount) || 0]));
+
+  const wallets = mitras.map((mitra) => {
+    const rawBalance = toNumber(mitra.wallet?.balance) || 0;
+    const pendingRows = pendingWithdrawals.filter((row) => row.mitraId === mitra.id);
+    const reservedPending = pendingRows.filter((row) => row.balanceReserved).reduce((s, r) => s + (toNumber(r._sum.amount) || 0), 0);
+    const legacyPending = pendingRows.filter((row) => !row.balanceReserved).reduce((s, r) => s + (toNumber(r._sum.amount) || 0), 0);
+    return {
+      mitraId: mitra.id,
+      name: mitra.name,
+      email: mitra.email,
+      status: mitra.status,
+      businessName: mitra.mitraProfile?.businessName || mitra.name,
+      verificationStatus: mitra.mitraProfile?.verificationStatus || null,
+      payoutAccount: mitra.payoutAccount,
+      availableBalance: Math.max(0, rawBalance - legacyPending),
+      reservedBalance: reservedPending + legacyPending,
+      totalEarnings: mitra.wallet ? (earningMap.get(mitra.wallet.id) || 0) : 0,
+      totalWithdrawn: paidMap.get(mitra.id) || 0,
+      updatedAt: mitra.wallet?.updatedAt || null
+    };
+  });
+
+  res.json({ wallets, total, page: input.page, pageSize: ADMIN_PAGE_SIZE });
+}));
+
+router.get("/wallets/:mitraId", asyncHandler(async (req, res) => {
+  const input = z.object({
+    type: z.enum(["EARNING", "WITHDRAWAL", "REFUND", "ADJUSTMENT"]).optional(),
+    withdrawalStatus: z.enum(["PENDING", "PAID", "REJECTED", "CANCELLED"]).optional(),
+    page: z.coerce.number().int().min(1).max(10000).default(1),
+    withdrawalPage: z.coerce.number().int().min(1).max(10000).default(1)
+  }).parse(req.query);
+
+  const mitra = await prisma.user.findFirst({
+    where: { id: req.params.mitraId, role: "MITRA" },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      status: true,
+      mitraProfile: { select: { businessName: true, verificationStatus: true, city: true } },
+      payoutAccount: { select: { bankName: true, accountNumber: true, accountHolder: true, updatedAt: true } },
+      wallet: { select: { id: true, balance: true, updatedAt: true } }
+    }
+  });
+  if (!mitra) return res.status(404).json({ message: "Data Mitra tidak ditemukan." });
+
+  const walletId = mitra.wallet?.id;
+  const ledgerWhere = walletId ? { walletId, ...(input.type ? { type: input.type } : {}) } : null;
+  const withdrawalWhere = { mitraId: mitra.id, ...(input.withdrawalStatus ? { status: input.withdrawalStatus } : {}) };
+
+  const [ledgerRows, ledgerTotal, ledgerGrouped, withdrawals, withdrawalTotal, pendingGrouped, paidGrouped] = await Promise.all([
+    ledgerWhere
+      ? prisma.mitraWalletLedger.findMany({
+          where: ledgerWhere,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          skip: (input.page - 1) * ADMIN_PAGE_SIZE,
+          take: ADMIN_PAGE_SIZE,
+          include: {
+            booking: { select: { id: true, scheduledAt: true, service: { select: { title: true } } } },
+            withdrawal: { select: { id: true, status: true } }
+          }
+        })
+      : [],
+    ledgerWhere ? prisma.mitraWalletLedger.count({ where: ledgerWhere }) : 0,
+    walletId ? prisma.mitraWalletLedger.groupBy({ by: ["type"], where: { walletId }, _sum: { amount: true } }) : [],
+    prisma.mitraWithdrawal.findMany({
+      where: withdrawalWhere,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (input.withdrawalPage - 1) * ADMIN_PAGE_SIZE,
+      take: ADMIN_PAGE_SIZE
+    }),
+    prisma.mitraWithdrawal.count({ where: withdrawalWhere }),
+    prisma.mitraWithdrawal.groupBy({ by: ["balanceReserved"], where: { mitraId: mitra.id, status: "PENDING" }, _sum: { amount: true } }),
+    prisma.mitraWithdrawal.aggregate({ where: { mitraId: mitra.id, status: "PAID" }, _sum: { amount: true } })
+  ]);
+
+  const rawBalance = toNumber(mitra.wallet?.balance) || 0;
+  const reservedPending = pendingGrouped.filter((r) => r.balanceReserved).reduce((s, r) => s + (toNumber(r._sum.amount) || 0), 0);
+  const legacyPending = pendingGrouped.filter((r) => !r.balanceReserved).reduce((s, r) => s + (toNumber(r._sum.amount) || 0), 0);
+  const totals = { EARNING: 0, WITHDRAWAL: 0, REFUND: 0, ADJUSTMENT: 0 };
+  for (const row of ledgerGrouped) totals[row.type] = toNumber(row._sum.amount) || 0;
+
+  res.json({
+    mitra: {
+      id: mitra.id,
+      name: mitra.name,
+      email: mitra.email,
+      status: mitra.status,
+      businessName: mitra.mitraProfile?.businessName || mitra.name,
+      verificationStatus: mitra.mitraProfile?.verificationStatus || null,
+      city: mitra.mitraProfile?.city || null,
+      payoutAccount: mitra.payoutAccount
+    },
+    summary: {
+      availableBalance: Math.max(0, rawBalance - legacyPending),
+      reservedBalance: reservedPending + legacyPending,
+      totalEarnings: totals.EARNING,
+      totalWithdrawn: toNumber(paidGrouped._sum.amount) || 0,
+      totals
+    },
+    transactions: ledgerRows.map((row) => ({ ...row, amount: toNumber(row.amount) })),
+    transactionsTotal: ledgerTotal,
+    withdrawals: withdrawals.map((row) => ({ ...row, amount: toNumber(row.amount) })),
+    withdrawalsTotal: withdrawalTotal,
+    page: input.page,
+    withdrawalPage: input.withdrawalPage,
+    pageSize: ADMIN_PAGE_SIZE
+  });
+}));
+
+router.get("/protection-fund", asyncHandler(async (req, res) => {
+  const input = z.object({
+    type: z.enum(["CONTRIBUTION", "COMPENSATION", "ADJUSTMENT"]).optional(),
+    page: z.coerce.number().int().min(1).max(10000).default(1)
+  }).parse(req.query);
+
+  const where = input.type ? { type: input.type } : {};
+  const [policy, rows, total, grouped] = await Promise.all([
+    prisma.protectionFundPolicy.upsert({
+      where: { key: "default" },
+      update: {},
+      create: {
+        key: "default",
+        isEnabled: false,
+        contributionRate: 0,
+        maxCompensation: 0,
+        notes: "Kebijakan kontribusi & kompensasi Dana Proteksi menunggu keputusan pemilik produk."
+      }
+    }),
+    prisma.protectionFundLedger.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (input.page - 1) * ADMIN_PAGE_SIZE,
+      take: ADMIN_PAGE_SIZE,
+      include: {
+        booking: { select: { id: true, status: true, service: { select: { title: true } } } },
+        claim: { select: { id: true, code: true, type: true, status: true } },
+        actor: { select: { id: true, name: true, role: true } }
+      }
+    }),
+    prisma.protectionFundLedger.count({ where }),
+    prisma.protectionFundLedger.groupBy({ by: ["type"], _sum: { amount: true } })
+  ]);
+
+  const totals = { CONTRIBUTION: 0, COMPENSATION: 0, ADJUSTMENT: 0 };
+  for (const row of grouped) totals[row.type] = toNumber(row._sum.amount) || 0;
+  const balance = totals.CONTRIBUTION + totals.COMPENSATION + totals.ADJUSTMENT;
+
+  res.json({
+    policy: {
+      ...policy,
+      contributionRate: toNumber(policy.contributionRate),
+      maxCompensation: toNumber(policy.maxCompensation)
+    },
+    balance,
+    totals,
+    ledger: rows.map((row) => ({ ...row, amount: toNumber(row.amount) })),
+    total,
+    page: input.page,
+    pageSize: ADMIN_PAGE_SIZE
+  });
 }));
 
 router.get("/withdrawals", asyncHandler(async (req, res) => {
@@ -502,15 +753,19 @@ router.patch("/bookings/:id/assign", asyncHandler(async (req, res) => {
       error.status = 409;
       throw error;
     }
+    const offerExpiresAt = new Date(Date.now() + 10 * 60000);
     const newOffer = existingOffer
       ? await tx.bookingOffer.update({
           where: { id: existingOffer.id },
-          data: { status: "PENDING", createdAt: new Date(), respondedAt: null }
+          data: { status: "PENDING", createdAt: new Date(), respondedAt: null, expiresAt: offerExpiresAt }
         })
       : await tx.bookingOffer.create({
-          data: { bookingId: booking.id, mitraId: mitra.id }
+          data: { bookingId: booking.id, mitraId: mitra.id, expiresAt: offerExpiresAt }
         });
-    await tx.booking.update({ where: { id: booking.id }, data: { matchingStatus: "OFFERS_SENT" } });
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: { matchingStatus: "OFFERS_SENT", matchingNextOfferAt: offerExpiresAt, matchingStoppedReason: null }
+    });
     await tx.bookingStatusHistory.create({
       data: { bookingId: booking.id, status: booking.status, changedById: req.user.id, note: input.note || "Mitra ditugaskan secara manual oleh Admin." }
     });

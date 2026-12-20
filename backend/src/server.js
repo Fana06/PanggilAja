@@ -16,6 +16,7 @@ import verificationRoutes from "./routes/verification.js";
 import { csrfProtection } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 import { prisma } from "./config/prisma.js";
+import { processPendingMatchingQueue } from "./utils/bookingOffers.js";
 
 const { Pool } = pg;
 const app = express();
@@ -72,8 +73,18 @@ const authLimiter = rateLimit({
   message: { message: "Terlalu banyak percobaan. Coba lagi beberapa saat." }
 });
 
+const mutationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: (req) => ["GET", "HEAD", "OPTIONS"].includes(req.method),
+  message: { message: "Terlalu banyak permintaan perubahan data. Coba lagi beberapa saat." }
+});
+
 app.use("/api/v1/auth/login", authLimiter);
 app.use("/api/v1/auth/register", authLimiter);
+app.use("/api/v1", mutationLimiter);
 app.use("/api/v1", csrfProtection);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/services", serviceRoutes);
@@ -90,8 +101,28 @@ const server = app.listen(port, () => {
   console.log(`PanggilAja API berjalan di http://localhost:${port}`);
 });
 
+let matchingTimer = null;
+let matchingRunning = false;
+async function runMatchingTick() {
+  if (matchingRunning) return;
+  matchingRunning = true;
+  try {
+    await processPendingMatchingQueue(prisma);
+  } catch (error) {
+    console.error("Worker antrean matching gagal:", error);
+  } finally {
+    matchingRunning = false;
+  }
+}
+if (process.env.NODE_ENV !== "test") {
+  void runMatchingTick();
+  matchingTimer = setInterval(() => { void runMatchingTick(); }, 15000);
+  matchingTimer.unref?.();
+}
+
 async function shutdown(signal) {
   console.log(`${signal} diterima, menutup server...`);
+  if (matchingTimer) clearInterval(matchingTimer);
   server.close(async () => {
     await prisma.$disconnect();
     await sessionPool.end();

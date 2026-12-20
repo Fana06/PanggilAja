@@ -41,7 +41,7 @@ export default function AdminBookingsPage() {
   const filtered = filter ? bookings.filter((booking) => booking.status === filter) : bookings;
   return <>
     <PageHeading eyebrow="MONITORING TRANSAKSI" title="Semua pemesanan" description="Pantau seluruh transaksi layanan yang berlangsung di PanggilAja." />
-    <Alert type="error" onClose={clearFeedback}>{feedback?.message}</Alert>
+    <Alert type={feedback?.type} onClose={clearFeedback}>{feedback?.message}</Alert>
     <div className="filter-tabs compact" aria-label="Filter status pemesanan">{bookingStatusFilters.map(({ status, label }) => <button type="button" aria-pressed={filter === status} className={filter === status ? "active" : ""} key={status || "ALL"} onClick={() => setFilter(status)}>{label}</button>)}</div>
     <section className="panel">{loading ? <Loading /> : filtered.length === 0 ? <div className="empty-state"><div className="empty-icon">▤</div><h3>Belum ada pemesanan</h3><p>Data akan muncul ketika customer membuat pesanan.</p></div> : <div className="table-wrap"><table>
       <thead><tr><th>Layanan & customer</th><th>Mitra</th><th>Jadwal</th><th>Nilai pesanan</th><th>Status</th><th>Pembayaran</th><th>Tugaskan</th><th>Bukti & ulasan</th><th>Dibuat</th></tr></thead>
@@ -55,7 +55,7 @@ export default function AdminBookingsPage() {
           <td>{formatDate(booking.scheduledAt, true)}</td>
           <td>{formatCurrency(booking.totalPrice)}</td>
           <td><StatusBadge status={booking.status} /></td>
-          <td>{booking.payment?.status === "VERIFIED" ? "Terverifikasi" : booking.payment?.status === "REJECTED" ? "Ditolak" : booking.payment ? "Menunggu verifikasi" : "Belum diunggah"}</td>
+          <td>{booking.payment?.status === "VERIFIED" ? "Terverifikasi" : booking.payment?.status === "REJECTED" ? "Ditolak" : booking.payment ? (["CANCELLED", "EXPIRED"].includes(booking.status) ? "Dibatalkan" : "Menunggu verifikasi") : (["CANCELLED", "EXPIRED"].includes(booking.status) ? "Tidak dibayar" : "Belum diunggah")}</td>
           <td>{canAssign ? <div className="admin-booking-assign">
             <select aria-label={`Pilih Mitra untuk pesanan ${booking.id.slice(0, 8)}`} value={selectedMitra} onChange={(event) => setSelectedMitras((current) => ({ ...current, [booking.id]: event.target.value }))}>
               <option value="">Pilih Mitra</option>

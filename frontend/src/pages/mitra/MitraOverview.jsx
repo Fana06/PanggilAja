@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatCurrency, formatDate } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { Alert, Loading, MetricCard, StatusBadge, Table, useFeedback } from "../../components/UI";
+import { Alert, Loading, MetricCard, PageHeading, StatusBadge, Table, useFeedback } from "../../components/UI";
 import { Icon } from "../../components/Icons";
 import { ServiceCartoonIcon } from "../../components/CleaningIllustrations";
 
