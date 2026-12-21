@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "../config/prisma.js";
 import { authenticate } from "../middleware/auth.js";
 import { asyncHandler, publicUser } from "../utils/http.js";
-import { ALLOWED_ADMIN_EMAIL, canAuthenticateUser, isAllowedAdminAccount } from "../utils/accountAccess.js";
+import { ALLOWED_ADMIN_EMAIL, getAuthRejectionMessage, isAllowedAdminAccount } from "../utils/accountAccess.js";
 import { isDemoAccountBlocked } from "../utils/demoAccounts.js";
 import { verifyGoogleIdToken } from "../utils/googleAuth.js";
 import { registerableMitraBusinessTypeSchema } from "../utils/mitraRequirements.js";
@@ -173,8 +173,9 @@ export function createAuthRouter({ verifyGoogleToken = verifyGoogleIdToken } = {
         message: `Akun dengan role Admin hanya diperbolehkan login menggunakan ${ALLOWED_ADMIN_EMAIL}.`
       });
     }
-    if (!canAuthenticateUser(user)) {
-      return res.status(403).json({ message: "Akun tidak dapat digunakan atau status verifikasi tidak konsisten. Hubungi administrator." });
+    const authRejection = getAuthRejectionMessage(user);
+    if (authRejection) {
+      return res.status(403).json({ message: authRejection });
     }
 
     if (!user.googleSub) {
@@ -297,8 +298,9 @@ export function createAuthRouter({ verifyGoogleToken = verifyGoogleIdToken } = {
         message: `Akun dengan role Admin hanya diperbolehkan login menggunakan ${ALLOWED_ADMIN_EMAIL}.`
       });
     }
-    if (!canAuthenticateUser(user)) {
-      return res.status(403).json({ message: "Akun tidak dapat digunakan atau status verifikasi tidak konsisten. Hubungi administrator." });
+    const authRejection = getAuthRejectionMessage(user);
+    if (authRejection) {
+      return res.status(403).json({ message: authRejection });
     }
 
     await completeUserSession(req, user);

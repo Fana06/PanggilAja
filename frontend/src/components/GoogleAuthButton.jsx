@@ -48,18 +48,8 @@ function GoogleIcon() {
   );
 }
 
-export default function GoogleAuthButton({
-  mode = "signin",
-  onCredential,
-  onError,
-  disabled = false
-}) {
-  const buttonHostRef = useRef(null);
-  const callbackRef = useRef(onCredential);
-  callbackRef.current = onCredential;
-
+export function useGoogleAuthProvider() {
   const [provider, setProvider] = useState({ loaded: false, googleEnabled: false, googleClientId: null });
-  const [scriptError, setScriptError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -77,6 +67,42 @@ export default function GoogleAuthButton({
       });
     return () => { active = false; };
   }, []);
+
+  return provider;
+}
+
+export default function GoogleAuthButton({
+  mode = "signin",
+  onCredential,
+  onError,
+  disabled = false,
+  provider: externalProvider = null
+}) {
+  const buttonHostRef = useRef(null);
+  const callbackRef = useRef(onCredential);
+  callbackRef.current = onCredential;
+
+  const [localProvider, setLocalProvider] = useState({ loaded: false, googleEnabled: false, googleClientId: null });
+  const provider = externalProvider || localProvider;
+  const [scriptError, setScriptError] = useState("");
+
+  useEffect(() => {
+    if (externalProvider) return undefined;
+    let active = true;
+    api("/auth/providers")
+      .then((result) => {
+        if (!active) return;
+        setLocalProvider({
+          loaded: true,
+          googleEnabled: Boolean(result?.googleEnabled && result?.googleClientId),
+          googleClientId: result?.googleClientId || null
+        });
+      })
+      .catch(() => {
+        if (active) setLocalProvider({ loaded: true, googleEnabled: false, googleClientId: null });
+      });
+    return () => { active = false; };
+  }, [externalProvider]);
 
   useEffect(() => {
     if (!provider.googleEnabled || !provider.googleClientId || !buttonHostRef.current) return undefined;
@@ -118,22 +144,8 @@ export default function GoogleAuthButton({
     return () => { cancelled = true; };
   }, [mode, provider.googleClientId, provider.googleEnabled, onError]);
 
-  if (!provider.loaded) {
+  if (!provider.loaded || !provider.googleEnabled) {
     return null;
-  }
-
-  if (!provider.googleEnabled) {
-    return (
-      <div className="google-auth-placeholder" aria-live="polite">
-        <button type="button" className="button button-secondary button-full button-pill google-fallback-btn" disabled>
-          <GoogleIcon />
-          <span>{mode === "signup" ? "Gunakan Email Google (Perlu Client ID)" : "Masuk dengan Google (Perlu Client ID)"}</span>
-        </button>
-        <small className="field-hint">
-          Opsi Google Sign-In aktif otomatis setelah administrator menambahkan <code>GOOGLE_CLIENT_ID</code> pada konfigurasi server.
-        </small>
-      </div>
-    );
   }
 
   return (

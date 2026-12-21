@@ -14,7 +14,7 @@ const DAY_OPTIONS = [
   { value: 6, label: "Sab" },
   { value: 0, label: "Min" }
 ];
-const HOUR_OPTIONS = Array.from({ length: 12 }, (_, idx) => 7 + idx);
+const HOUR_OPTIONS = Array.from({ length: 15 }, (_, idx) => 7 + idx); // 07.00 .. 21.00 WIB
 
 export default function MitraSchedulePage() {
   const [profile, setProfile] = useState(null);

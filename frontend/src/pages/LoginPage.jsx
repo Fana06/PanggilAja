@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
 import { BrandMark, Icon } from "../components/Icons";
 import { CleaningHeroIllustration } from "../components/CleaningIllustrations";
-import GoogleAuthButton from "../components/GoogleAuthButton";
+import GoogleAuthButton, { useGoogleAuthProvider } from "../components/GoogleAuthButton";
 import PasswordField from "../components/PasswordField";
 
 // Akun demo hanya tersedia di mode development (npm run dev). Pada build production,
@@ -19,6 +19,7 @@ const destination = (user) => user.role === "ADMIN" ? "/admin" : user.role === "
 
 export default function LoginPage() {
   const { login, loginWithGoogle, user, notice, clearNotice } = useAuth();
+  const googleProvider = useGoogleAuthProvider();
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: "", password: "" });
@@ -102,7 +103,11 @@ export default function LoginPage() {
           <div className="auth-heading">
             <div className="eyebrow">SELAMAT DATANG KEMBALI</div>
             <h2>Masuk ke akun Anda</h2>
-            <p>Gunakan email &amp; password terdaftar atau masuk dengan akun Google Anda.</p>
+            <p>
+              {googleProvider.googleEnabled
+                ? "Gunakan email & password terdaftar atau masuk dengan akun Google Anda."
+                : "Gunakan email & password terdaftar Anda untuk mengakses dashboard."}
+            </p>
           </div>
           <Alert type="success" onClose={clearNotice}>{notice}</Alert>
           <Alert type="error">{error}</Alert>
@@ -131,8 +136,12 @@ export default function LoginPage() {
             <div className="form-between"><span className="muted-link">Sesi dilindungi dan berakhir otomatis setelah 8 jam.</span><Link className="muted-link" to="/support">Butuh bantuan?</Link></div>
             <button className="button button-primary button-full button-pill" type="submit" disabled={submitting}><span>{submitting ? "Memeriksa akun..." : "Masuk ke PanggilAja"}</span><Icon name="arrowRight" size={17} /></button>
           </form>
-          <div className="auth-divider"><span />atau<span /></div>
-          <GoogleAuthButton mode="signin" onCredential={handleGoogleLogin} onError={setError} disabled={submitting} />
+          {googleProvider.googleEnabled && (
+            <>
+              <div className="auth-divider"><span />atau<span /></div>
+              <GoogleAuthButton provider={googleProvider} mode="signin" onCredential={handleGoogleLogin} onError={setError} disabled={submitting} />
+            </>
+          )}
           <p className="auth-register-line">Belum punya akun? <Link to="/register">Daftar sekarang</Link></p>
           {demoAccounts.length > 0 && <div className="demo-access">
             <div className="demo-access-heading"><strong>Akses demo pengembangan</strong><small>Pilih role untuk mengisi kredensial</small></div>

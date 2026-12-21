@@ -24,6 +24,14 @@ export function canAuthenticateUser(user) {
     && user.mitraProfile?.verificationStatus === user.status;
 }
 
+export function getAuthRejectionMessage(user) {
+  if (canAuthenticateUser(user)) return null;
+  if (user?.status === "SUSPENDED") {
+    return "Akun Anda dinonaktifkan. Hubungi administrator.";
+  }
+  return "Akun tidak dapat digunakan atau status verifikasi tidak konsisten. Hubungi administrator.";
+}
+
 export function hasActiveOperationalAccess(user) {
   return user?.status === "ACTIVE"
     && (user.role !== "MITRA" || (

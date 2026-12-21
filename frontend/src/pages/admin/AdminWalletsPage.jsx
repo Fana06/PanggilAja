@@ -93,18 +93,18 @@ export default function AdminWalletsPage() {
                 </div>
                 <div className="wallet-admin-stats">
                   <div>
-                    <small>Saldo siap cair</small>
-                    <strong>{formatCurrency(row.withdrawableBalance ?? row.availableBalance)}</strong>
+                    <small>Saldo siap cair</small>{" "}
+                    <strong>{formatCurrency(row.withdrawableBalance ?? row.availableBalance)}</strong>{" "}
                     <span>{formatPoints(row.withdrawableBalance ?? row.availableBalance)}</span>
                   </div>
                   <div>
-                    <small>Tertahan (1×24j / Klaim)</small>
-                    <strong>{formatCurrency((row.heldBalance ?? 0) + (row.reservedBalance ?? 0))}</strong>
+                    <small>Tertahan (1×24j / Klaim)</small>{" "}
+                    <strong>{formatCurrency((row.heldBalance ?? 0) + (row.reservedBalance ?? 0))}</strong>{" "}
                     <span>Pending tarik: {formatCurrency(row.reservedBalance)}</span>
                   </div>
                   <div>
-                    <small>Total pendapatan &amp; kuota</small>
-                    <strong>{formatCurrency(row.totalEarnings)}</strong>
+                    <small>Total pendapatan &amp; kuota</small>{" "}
+                    <strong>{formatCurrency(row.totalEarnings)}</strong>{" "}
                     <span>Dicairkan: {formatCurrency(row.totalWithdrawn)} · Transfer {row.transfersUsedThisMonth ?? 0}/8</span>
                   </div>
                 </div>

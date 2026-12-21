@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ALLOWED_ADMIN_EMAIL, canAuthenticateUser, hasActiveOperationalAccess, isAllowedAdminAccount } from "../src/utils/accountAccess.js";
+import { ALLOWED_ADMIN_EMAIL, canAuthenticateUser, getAuthRejectionMessage, hasActiveOperationalAccess, isAllowedAdminAccount } from "../src/utils/accountAccess.js";
 
 const user = (role, status, verificationStatus) => ({
   role,
@@ -31,6 +31,13 @@ test("customer and admin session access remains status-gated", () => {
   assert.equal(hasActiveOperationalAccess(user("ADMIN", "ACTIVE")), true);
   assert.equal(canAuthenticateUser(user("CUSTOMER", "PENDING")), false);
   assert.equal(canAuthenticateUser(user("ADMIN", "SUSPENDED")), false);
+  assert.equal(getAuthRejectionMessage(user("CUSTOMER", "SUSPENDED")), "Akun Anda dinonaktifkan. Hubungi administrator.");
+  assert.equal(getAuthRejectionMessage(user("MITRA", "SUSPENDED", "APPROVED")), "Akun Anda dinonaktifkan. Hubungi administrator.");
+  assert.equal(
+    getAuthRejectionMessage(user("MITRA", "ACTIVE", "PENDING")),
+    "Akun tidak dapat digunakan atau status verifikasi tidak konsisten. Hubungi administrator."
+  );
+  assert.equal(getAuthRejectionMessage(user("CUSTOMER", "ACTIVE")), null);
 });
 
 test("admin login is restricted to panggilaja.admin@gmail.com (plus local demo outside production)", () => {
