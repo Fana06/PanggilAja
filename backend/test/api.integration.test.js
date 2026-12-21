@@ -487,4 +487,57 @@ if (!runIntegration) {
       else process.env.GOOGLE_CLIENT_ID = prevGoogleClientId;
     }
   });
+
+  test("QA fixes regression: extended Mitra workEndHour 19-21, suspended login message, and non-blocking valid login rate limit", async () => {
+    const mitra = new ApiClient();
+    assert.equal((await mitra.login("mitra@panggilaja.local", "MitraPanggilAja!2026")).status, 200);
+
+    for (const endHour of [19, 20, 21]) {
+      const okSched = await mitra.raw("PATCH", "/profile/schedule", { workEndHour: endHour });
+      assert.equal(okSched.status, 200, `workEndHour=${endHour} must succeed`);
+      assert.equal(okSched.body.profile?.workEndHour, endHour);
+    }
+    const invalidSched = await mitra.raw("PATCH", "/profile/schedule", { workEndHour: 22 });
+    assert.equal(invalidSched.status, 400);
+
+    await mitra.raw("PATCH", "/profile/schedule", { workEndHour: 18 });
+
+    // Suspended customer gets unambiguous deactivation message (never verification message)
+    const suspEmail = `suspended-${Date.now()}@test.local`;
+    const suspReg = new ApiClient();
+    const regRes = await suspReg.raw("POST", "/auth/register", {
+      name: "Suspended Tester",
+      email: suspEmail,
+      password: "Password!2026",
+      passwordConfirm: "Password!2026",
+      role: "CUSTOMER",
+      phone: "081234567800",
+      city: "Yogyakarta"
+    });
+    assert.equal(regRes.status, 201);
+    await prisma.user.update({ where: { email: suspEmail }, data: { status: "SUSPENDED" } });
+    const suspLogin = await new ApiClient().login(suspEmail, "Password!2026");
+    assert.equal(suspLogin.status, 403);
+    assert.equal(suspLogin.body.message, "Akun Anda dinonaktifkan. Hubungi administrator.");
+
+    // Valid logins >20 times from same IP do NOT trigger 429 (skipSuccessfulRequests: true)
+    for (let i = 0; i < 22; i += 1) {
+      const c = new ApiClient();
+      const res = await c.login("customer@panggilaja.local", "CustomerPanggilAja!2026");
+      assert.equal(res.status, 200, `Valid login attempt #${i + 1} must not be rate-limited`);
+    }
+
+    // Brute-force wrong password attempts from same IP still hit 429 at attempt >20
+    let hitRateLimit = false;
+    for (let i = 0; i < 22; i += 1) {
+      const c = new ApiClient();
+      const res = await c.login("customer@panggilaja.local", "WrongPassword!999");
+      if (res.status === 429) {
+        hitRateLimit = true;
+        break;
+      }
+      assert.equal(res.status, 401);
+    }
+    assert.equal(hitRateLimit, true, "Repeated failed logins must still trigger HTTP 429");
+  });
 }

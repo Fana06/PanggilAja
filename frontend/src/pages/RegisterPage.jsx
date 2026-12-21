@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { Alert } from "../components/UI";
 import { BrandMark, Icon } from "../components/Icons";
 import { CleaningHeroIllustration } from "../components/CleaningIllustrations";
-import GoogleAuthButton from "../components/GoogleAuthButton";
+import GoogleAuthButton, { useGoogleAuthProvider } from "../components/GoogleAuthButton";
 import PasswordField from "../components/PasswordField";
 import {
   DEFAULT_MITRA_BUSINESS_TYPE,
@@ -13,6 +13,7 @@ import {
 
 export default function RegisterPage() {
   const { register, login, prefillGoogleRegistration } = useAuth();
+  const googleProvider = useGoogleAuthProvider();
   const navigate = useNavigate();
   const location = useLocation();
   const prefillState = location.state || {};
@@ -122,7 +123,15 @@ export default function RegisterPage() {
           </div>
         </section>
         <section className="register-card">
-          <div className="auth-heading"><div className="eyebrow">BUAT AKUN BARU</div><h2>Daftar PanggilAja</h2><p>Pilih tipe akun, gunakan Google atau ketik email manual, lalu buat password dan lengkapi data Anda.</p></div>
+          <div className="auth-heading">
+            <div className="eyebrow">BUAT AKUN BARU</div>
+            <h2>Daftar PanggilAja</h2>
+            <p>
+              {googleProvider.googleEnabled
+                ? "Pilih tipe akun, gunakan Google atau ketik email manual, lalu buat password dan lengkapi data Anda."
+                : "Pilih tipe akun, ketik email Anda, lalu buat password dan lengkapi data pendaftaran."}
+            </p>
+          </div>
           <Alert type={feedback?.type}>{feedback?.message}</Alert>
           <div className="role-choice">
             <button type="button" className={role === "CUSTOMER" ? "selected" : ""} aria-pressed={role === "CUSTOMER"} onClick={() => setRole("CUSTOMER")}>
@@ -136,15 +145,20 @@ export default function RegisterPage() {
               <small>Menawarkan layanan kebersihan</small>
             </button>
           </div>
-          <div className="google-register-box">
-            <GoogleAuthButton
-              mode="signup"
-              onCredential={handleGooglePrefill}
-              onError={(msg) => setFeedback({ type: "error", message: msg })}
-              disabled={submitting}
-            />
-          </div>
-          <div className="auth-divider"><span />lengkapi data akun<span /></div>
+          {googleProvider.googleEnabled && (
+            <>
+              <div className="google-register-box">
+                <GoogleAuthButton
+                  provider={googleProvider}
+                  mode="signup"
+                  onCredential={handleGooglePrefill}
+                  onError={(msg) => setFeedback({ type: "error", message: msg })}
+                  disabled={submitting}
+                />
+              </div>
+              <div className="auth-divider"><span />lengkapi data akun<span /></div>
+            </>
+          )}
           <form onSubmit={submit} className="form-stack">
             <label className="field-label">Nama lengkap<input value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="Nama Anda" required minLength={2} /></label>
             {role === "MITRA" && <>

@@ -289,11 +289,11 @@ export default function AdminServicesPage() {
           <p className="addon-admin-desc">{addon.description}</p>
           <div className="addon-admin-pricing">
             <div>
-              <small>Tarif awal</small>
+              <small>Tarif awal</small>{" "}
               <strong>{formatCurrency(addon.unitPrice)} / {addon.unitQuantity} {addon.key === "bathroom" ? "kamar mandi" : addon.key === "clothes" ? "potong" : addon.key === "dishes" ? "item" : "set"}</strong>
             </div>
             <div>
-              <small>Tambahan berikutnya</small>
+              <small>Tambahan berikutnya</small>{" "}
               <strong>{addon.additionalQuantity > 0 ? `+${formatCurrency(addon.additionalPrice)} / ${addon.additionalQuantity} berikutnya` : "Sesuai tarif per unit"}</strong>
             </div>
           </div>

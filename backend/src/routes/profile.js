@@ -39,8 +39,8 @@ const workScheduleSchema = z.object({
   workDays: z.array(z.coerce.number().int().min(0).max(6)).min(1, "Pilih minimal satu hari kerja.").max(7)
     .transform((days) => [...new Set(days)].sort((a, b) => a - b))
     .optional(),
-  workStartHour: z.coerce.number().int().min(7, "Jam mulai minimal 07.00 WIB.").max(18).optional(),
-  workEndHour: z.coerce.number().int().min(7).max(18, "Jam selesai maksimal 18.00 WIB.").optional()
+  workStartHour: z.coerce.number().int().min(7, "Jam mulai minimal 07.00 WIB.").max(21, "Jam mulai maksimal 21.00 WIB.").optional(),
+  workEndHour: z.coerce.number().int().min(7, "Jam selesai minimal 07.00 WIB.").max(21, "Jam selesai maksimal 21.00 WIB.").optional()
 }).strict();
 
 const optionalCoord = (min, max) => z.preprocess(

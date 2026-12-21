@@ -232,10 +232,11 @@ async function main() {
     await tx.protectionFundPolicy.create({
       data: {
         key: "default",
-        isEnabled: false,
+        isEnabled: true,
         contributionRate: "0",
-        maxCompensation: "0",
-        notes: "Kebijakan kontribusi & kompensasi Dana Proteksi menunggu keputusan pemilik produk."
+        contributionPerOrder: "1000",
+        maxCompensation: "500000",
+        notes: "Proteksi Dasar gratis per pesanan (Proposal Week 14): iuran Rp1.000/pesanan dari porsi perusahaan, batas ganti rugi Rp500.000/kejadian."
       }
     });
 

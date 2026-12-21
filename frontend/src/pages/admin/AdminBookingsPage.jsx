@@ -130,7 +130,7 @@ export default function AdminBookingsPage() {
                   <div className="admin-evidence-links">
                     {booking.photos?.map((photo) => (
                       <a className="evidence-chip" href={photo.url} target="_blank" rel="noreferrer" key={photo.id}>
-                        <span>{photoTypeLabels[photo.photoType] || photo.photoType}</span>
+                        <span>{photoTypeLabels[photo.photoType] || photo.photoType}:</span>{" "}
                         <small>{photo.originalName}</small>
                       </a>
                     ))}

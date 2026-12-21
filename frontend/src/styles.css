@@ -1670,7 +1670,10 @@ tbody tr:hover td { background: #FAFBFD; }
 .addon-admin-header h3 { margin: 2px 0 0; font-size: var(--font-base); color: var(--ink); }
 .addon-code-chip { display: inline-block; padding: 2px 7px; border-radius: 6px; background: #eff6ff; color: #1e40af; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; font-weight: 700; }
 .addon-admin-desc { margin: 0; color: var(--muted); font-size: var(--font-xs); line-height: 1.5; }
-.addon-admin-pricing { padding: 8px 10px; border-radius: var(--radius-sm); background: #f8fafc; font-size: var(--font-xs); color: var(--ink); }
+.addon-admin-pricing { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: #f8fafc; font-size: var(--font-xs); color: var(--ink); }
+.addon-admin-pricing > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
+.addon-admin-pricing small { color: var(--muted); font-size: 11px; }
+.addon-admin-pricing strong { color: var(--ink); text-align: right; }
 .addon-conditions-list { margin: 0; padding-left: 16px; color: var(--muted); font-size: var(--font-xs); line-height: 1.5; display: grid; gap: 2px; }
 .addon-admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 6px; }
 
@@ -1686,7 +1689,9 @@ tbody tr:hover td { background: #FAFBFD; }
 .admin-booking-meta-grid span { color: var(--muted); font-size: var(--font-xs); }
 .admin-evidence-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--font-xs); }
 .admin-evidence-links { display: flex; flex-wrap: wrap; gap: 8px; }
-.admin-evidence-links a { padding: 4px 9px; border-radius: 999px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; font-weight: 600; }
+.admin-evidence-links a { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+.admin-evidence-links a span { font-weight: 700; }
+.admin-evidence-links a small { font-weight: 500; opacity: 0.85; }
 .admin-review-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-booking-assign-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 
@@ -1700,10 +1705,12 @@ tbody tr:hover td { background: #FAFBFD; }
 .wallet-admin-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .wallet-admin-card-head h3 { margin: 0; font-size: var(--font-base); color: var(--ink); overflow-wrap: anywhere; }
 .wallet-admin-card-head small { color: var(--muted); font-size: var(--font-xs); display: block; overflow-wrap: anywhere; }
-.wallet-admin-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: #f8fafc; }
-.wallet-admin-stats div { min-width: 0; }
-.wallet-admin-stats dt { color: var(--muted); font-size: 11px; }
-.wallet-admin-stats dd { margin: 2px 0 0; font-size: var(--font-sm); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.wallet-admin-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin: 0; padding: 12px; border-radius: var(--radius-md); background: #f8fafc; }
+.wallet-admin-stats > div { display: grid; gap: 3px; align-content: start; min-width: 0; }
+.wallet-admin-stats > div:last-child { grid-column: 1 / -1; padding-top: 8px; border-top: 1px dashed var(--line); }
+.wallet-admin-stats dt, .wallet-admin-stats small { color: var(--muted); font-size: 11px; font-weight: 600; display: block; }
+.wallet-admin-stats dd, .wallet-admin-stats strong { margin: 0; font-size: var(--font-sm); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; display: block; }
+.wallet-admin-stats span { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; display: block; }
 .wallet-admin-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: var(--font-xs); color: var(--muted); }
 
 .admin-users-list { display: grid; }
