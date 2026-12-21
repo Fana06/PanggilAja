@@ -151,7 +151,7 @@ export default function LoginPage() {
             <small className="demo-note">Akun demo hanya untuk pengujian lokal. Jangan gunakan password contoh di lingkungan production.</small>
           </div>}
         </div>
-        <div className="auth-form-footer"><span>Dengan masuk, Anda menyetujui ketentuan layanan PanggilAja.</span><span>Versi 1.0.0</span></div>
+        <div className="auth-form-footer"><span>Dengan masuk, Anda menyetujui ketentuan layanan PanggilAja.</span><span>Versi 1.7.0</span></div>
       </section>
     </div>
   );
