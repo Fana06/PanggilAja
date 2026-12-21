@@ -669,7 +669,7 @@ export default function BookingDialog({ service, addons = [], onClose, onCreated
             <label className="check-label booking-approval"><input type="checkbox" checked={form.approved} onChange={(e) => { update({ approved: e.target.checked }); touch("approved"); }} aria-invalid={showError("approved") ? true : undefined} /> <span>Saya sudah memeriksa data dan menyetujui rincian biaya. <span className="required-indicator">*</span></span></label>
             <FieldError id="booking-approved-error" message={showError("approved")} />
           </div>
-          <div className="inline-note"><span>ⓘ</span> Pembayaran dilakukan manual (QRIS/transfer). Setelah memesan, unggah foto bukti pembayaran di menu Pesanan Saya.</div>
+          <div className="inline-note"><span>ⓘ</span> Pembayaran dilakukan via transfer rekening/e-wallet atau QRIS. Detail rekening tujuan dan unggah bukti tersedia di menu Pesanan Saya setelah memesan.</div>
         </div>
         <div className="booking-form-footer">
           <div className="booking-footer-total"><small>Total estimasi</small><strong>{roomArea > 0 ? formatCurrency(totalEstimate) : "—"}</strong></div>

@@ -174,6 +174,8 @@ export default function CustomerBookingsPage() {
   const requestedFilter = searchParams.get("filter") || "";
   const filter = filters.some((item) => item.key === requestedFilter) ? requestedFilter : "";
   const [bookings, setBookings] = useState([]);
+  const [paymentInstructions, setPaymentInstructions] = useState(null);
+  const [copiedKey, setCopiedKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -191,10 +193,35 @@ export default function CustomerBookingsPage() {
     try {
       const result = await api("/bookings");
       setBookings(result.bookings);
+      if (result.paymentInstructions) setPaymentInstructions(result.paymentInstructions);
       setLoadError(false);
     } catch (err) {
       setLoadError(true);
       throw err;
+    }
+  };
+
+  const copyValue = async (key, value) => {
+    const text = String(value ?? "").trim();
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const el = document.createElement("textarea");
+        el.value = text;
+        el.setAttribute("readonly", "");
+        el.style.position = "absolute";
+        el.style.left = "-9999px";
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+      }
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((current) => (current === key ? "" : current)), 2000);
+    } catch {
+      error("Tidak dapat menyalin otomatis. Salin secara manual.");
     }
   };
   const reload = async () => {
@@ -376,6 +403,78 @@ export default function CustomerBookingsPage() {
               <span>{booking.payment?.status === "VERIFIED" ? "Admin telah memverifikasi pembayaran Anda." : booking.payment?.status === "REJECTED" ? (booking.payment.rejectionReason ? `Alasan: ${booking.payment.rejectionReason}. Unggah foto bukti yang baru.` : "Unggah foto bukti yang baru.") : booking.payment ? "Bukti sudah diterima dan sedang diperiksa." : `Bayar ${formatCurrency(booking.totalPrice)} via QRIS/transfer, lalu unggah fotonya.`}</span>
               {booking.payment && <a href={booking.payment.url} target="_blank" rel="noreferrer">Lihat bukti tersimpan</a>}
             </div>
+            {needsPayment(booking) && paymentInstructions && (
+              <div className="payment-instructions-card">
+                <div className="payment-instructions-head">
+                  <div>
+                    <strong>Tujuan Pembayaran</strong>
+                    <small>Transfer sesuai tagihan atau scan QRIS, lalu unggah bukti di bawah.</small>
+                  </div>
+                  <span className={`payment-mode-pill ${paymentInstructions.isDemo ? "demo" : "live"}`}>
+                    {paymentInstructions.isDemo ? "Simulasi Presentasi" : "Rekening Resmi"}
+                  </span>
+                </div>
+                <div className="payment-copy-grid">
+                  <div className="payment-copy-item">
+                    <div>
+                      <small>Total yang harus dibayar</small>
+                      <strong className="customer-booking-price">{formatCurrency(booking.totalPrice)}</strong>
+                    </div>
+                    <Button
+                      size="small"
+                      variant="secondary"
+                      onClick={() => copyValue(`amt-${booking.id}`, Math.round(Number(booking.totalPrice || 0)))}
+                    >
+                      {copiedKey === `amt-${booking.id}` ? "Tersalin ✓" : "Salin Nominal"}
+                    </Button>
+                  </div>
+                  <div className="payment-copy-item">
+                    <div>
+                      <small>Berita transfer (Kode Pesanan)</small>
+                      <strong><code>{booking.code || booking.id.slice(0, 8).toUpperCase()}</code></strong>
+                    </div>
+                    <Button
+                      size="small"
+                      variant="secondary"
+                      onClick={() => copyValue(`code-${booking.id}`, booking.code || booking.id.slice(0, 8).toUpperCase())}
+                    >
+                      {copiedKey === `code-${booking.id}` ? "Tersalin ✓" : "Salin Kode"}
+                    </Button>
+                  </div>
+                </div>
+                <div className="payment-channel-grid">
+                  {paymentInstructions.channels?.map((channel) => {
+                    const cKey = `ch-${booking.id}-${channel.label}-${channel.accountNumber}`;
+                    return (
+                      <div className="payment-channel-card" key={`${channel.label}-${channel.accountNumber}`}>
+                        <div>
+                          <small>{channel.label}</small>
+                          <strong><code>{channel.accountNumber}</code></strong>
+                          <span>a.n. {channel.accountHolder}</span>
+                        </div>
+                        <Button
+                          size="small"
+                          variant="secondary"
+                          onClick={() => copyValue(cKey, channel.accountNumber)}
+                        >
+                          {copiedKey === cKey ? "Tersalin ✓" : "Salin"}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+                {paymentInstructions.qrisImageUrl && (
+                  <div className="payment-qris-box">
+                    <img src={paymentInstructions.qrisImageUrl} alt={`QRIS ${paymentInstructions.qrisMerchant || "PanggilAja"}`} />
+                    <div>
+                      <strong>QRIS {paymentInstructions.qrisMerchant || "PanggilAja"}</strong>
+                      <span>Scan dari aplikasi m-banking atau e-wallet sesuai total tagihan.</span>
+                    </div>
+                  </div>
+                )}
+                <p className="payment-steps-note">{paymentInstructions.note}</p>
+              </div>
+            )}
             {needsPayment(booking) && <div className="customer-payment-upload">
               <ImageUploadField
                 id={`payment-${booking.id}`}

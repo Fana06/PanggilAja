@@ -239,6 +239,10 @@ router.get("/payments", asyncHandler(async (req, res) => {
   });
   res.json({ payments: proofs.map((proof) => ({
     ...proof,
+    booking: proof.booking ? {
+      ...proof.booking,
+      totalPrice: toNumber(proof.booking.totalPrice)
+    } : null,
     url: `/api/v1/bookings/${proof.bookingId}/payment-proof`
   })) });
 }));

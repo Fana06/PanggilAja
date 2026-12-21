@@ -143,8 +143,8 @@ export default function AdminOperationsPage() {
       {items.map((item) => <article className="panel booking-card" key={item.id}>
         <div className="booking-main">
           {tab === "payments" && <>
-            <div className="booking-card-heading"><div><h2>{item.booking?.service?.title || "Pesanan"}</h2><p>{item.booking?.customer?.name}</p></div><StatusBadge status={item.status} /></div>
-            <div className="booking-detail-grid"><div><small>Dibuat</small><strong>{formatDate(item.createdAt, true)}</strong></div><div><small>File</small><strong>{item.originalName}</strong></div></div>
+            <div className="booking-card-heading"><div><h2>{item.booking?.code ? `${item.booking.code} · ` : ""}{item.booking?.service?.title || "Pesanan"}</h2><p>{item.booking?.customer?.name}</p></div><StatusBadge status={item.status} context="payment" /></div>
+            <div className="booking-detail-grid"><div><small>Total tagihan</small><strong>{formatCurrency(item.booking?.totalPrice || 0)}</strong></div><div><small>Dibuat</small><strong>{formatDate(item.createdAt, true)}</strong></div><div><small>File</small><strong>{item.originalName}</strong></div></div>
             {item.status === "REJECTED" && item.rejectionReason && <p>Alasan penolakan: {item.rejectionReason}</p>}
             {item.status === "PENDING" && <><label className="field-label">Alasan penolakan <span className="field-optional">(wajib jika ditolak)</span><textarea rows={2} value={reason[item.bookingId] || ""} onChange={(event) => setReason((current) => ({ ...current, [item.bookingId]: event.target.value }))} /></label><div className="booking-actions"><a className="button button-secondary" href={item.url} target="_blank" rel="noreferrer">Lihat Bukti</a><Button onClick={() => decide(item.bookingId, "VERIFY")} loading={busyId === item.bookingId}>Verifikasi</Button><Button variant="danger-outline" onClick={() => decide(item.bookingId, "REJECT")} disabled={busyId === item.bookingId}>Tolak</Button></div></>}
           </>}
