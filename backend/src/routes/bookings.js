@@ -26,6 +26,7 @@ import { computeMitraDistanceKm, resolveLocationPoint, reverseGeocodeCoordinates
 import { buildOrderItemCodes, nextFeatureCode } from "../utils/codes.js";
 import { requireUuidParams } from "../utils/params.js";
 import { applyBookingPrivacy, bookingPartySelect } from "../utils/bookingPrivacy.js";
+import { getPaymentInstructions } from "../utils/paymentInstructions.js";
 
 const router = Router();
 requireUuidParams(router, { id: "ID pesanan tidak valid.", photoId: "ID foto tidak valid." });
@@ -357,8 +358,15 @@ router.get("/", authenticate, requireActiveAccount, asyncHandler(async (req, res
     orderBy: { createdAt: "desc" },
     take: 150
   });
-  res.json({ bookings: bookings.map((booking) => serializeBooking(booking, req.user)) });
+  res.json({
+    bookings: bookings.map((booking) => serializeBooking(booking, req.user)),
+    ...(req.user.role === "CUSTOMER" ? { paymentInstructions: getPaymentInstructions() } : {})
+  });
 }));
+
+router.get("/payment-instructions", authenticate, requireActiveAccount, (req, res) => {
+  res.json({ paymentInstructions: getPaymentInstructions() });
+});
 
 router.patch("/:id/mitra-action", authenticate, authorize("MITRA"), requireActiveAccount, asyncHandler(async (req, res) => {
   if (!z.uuid().safeParse(req.params.id).success) return res.status(400).json({ message: "ID pesanan tidak valid." });

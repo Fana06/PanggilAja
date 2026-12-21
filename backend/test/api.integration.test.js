@@ -520,6 +520,25 @@ if (!runIntegration) {
     assert.equal(suspLogin.status, 403);
     assert.equal(suspLogin.body.message, "Akun Anda dinonaktifkan. Hubungi administrator.");
 
+    // Payment instructions included for Customer bookings & direct endpoint; Admin payments exposes numeric totalPrice
+    const custPayCheck = new ApiClient();
+    assert.equal((await custPayCheck.login("customer@panggilaja.local", "CustomerPanggilAja!2026")).status, 200);
+    const custBookingsRes = await custPayCheck.raw("GET", "/bookings");
+    assert.equal(custBookingsRes.status, 200);
+    assert.ok(Array.isArray(custBookingsRes.body.paymentInstructions?.channels));
+    assert.ok(custBookingsRes.body.paymentInstructions.channels.length >= 1);
+    const directPayInfoRes = await custPayCheck.raw("GET", "/bookings/payment-instructions");
+    assert.equal(directPayInfoRes.status, 200);
+    assert.ok(Array.isArray(directPayInfoRes.body.paymentInstructions?.channels));
+
+    const adminPayCheck = new ApiClient();
+    assert.equal((await adminPayCheck.login("admin@panggilaja.local", "AdminPanggilAja!2026")).status, 200);
+    const adminPaymentsRes = await adminPayCheck.raw("GET", "/admin/payments");
+    assert.equal(adminPaymentsRes.status, 200);
+    if (adminPaymentsRes.body.payments.length > 0) {
+      assert.equal(typeof adminPaymentsRes.body.payments[0].booking?.totalPrice, "number");
+    }
+
     // Valid logins >20 times from same IP do NOT trigger 429 (skipSuccessfulRequests: true)
     for (let i = 0; i < 22; i += 1) {
       const c = new ApiClient();
